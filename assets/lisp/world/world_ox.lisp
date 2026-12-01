@@ -74,6 +74,7 @@
 (define *day* 0)
 (define *wave* 1.0)
 (define *xcom* (make-table))
+(define *base-alarm* #f)
 (define *stats* (make-table))   ;; счётчики мира
 
 (define (log! text)
@@ -145,6 +146,9 @@
   (set! *wave* 1.0)
   (set! *log* '())
   (set! *ufos* '())
+  (set! *sites* '())
+  (set! *site-sel* -1)
+  (set! *base-alarm* #f)
   (set! *conflicts* '())
   (set! *relations* (make-table))
   (set! *treaties* (make-table))
@@ -431,6 +435,21 @@
                               (site-add! "terror" u mid region 200 4))
                              ((string=? mid "alien_supply")
                               (site-add! "landed" u mid region 120 5))
+                             ((string=? mid "alien_base")
+                              ;; баз не больше 4 и не больше одной в регионе
+                              (let ((cnt 0) (same #f) (rid (table-get region "id" "")))
+                                (for-each (lambda (st)
+                                            (if (string=? (nth st 0) "alien_base")
+                                                (begin
+                                                  (set! cnt (+ cnt 1))
+                                                  (if (string=? (nth st 7) rid)
+                                                      (set! same #t)))))
+                                          *sites*)
+                                (if (and (< cnt 4) (not same))
+                                    (site-add! "alien_base" u mid region 300 9999))))
+                             ((string=? mid "alien_retaliation")
+                              (set! *base-alarm* #t)
+                              (log! "ТРЕВОГА: пришельцы идут на базу X-COM"))
                              (else #f)))
                      (each-country
                       (lambda (c)

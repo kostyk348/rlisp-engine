@@ -140,6 +140,43 @@
 
 (define *b-site* #f)
 (define *b-mode* 'shoot)   ;; 'shoot | 'grenade
+(define *b-defense* #f)    ;; бой за базу X-COM
+
+(define (base-defense-start!)
+  (set! *b-defense* #t)
+  (set! *b-site* #f)
+  (battle-load-art!)
+  (battle-new 77)
+  (set! *screen* 'battle)
+  (set! *b-mode* 'shoot)
+  (set-toast! "ЗАЩИТА БАЗЫ X-COM"))
+
+(define (base-defense-result! won)
+  ;; провал обороны: теряем постройку и деньги
+  (if (not won)
+      (let ((cell (first-built-cell)))
+        (if cell
+            (begin
+              (table-set! *base* cell #f)
+              (log! "ПОСТРОЙКА РАЗРУШЕНА ПРИШЕЛЬЦАМИ")
+              (base-stats!)))
+        (table-set! *xcom* "treasury"
+                    (* 0.85 (table-get *xcom* "treasury" 0.0)))
+        (log! "БАЗА РАЗГРАБЛЕНА: −15% казны"))
+      (begin
+        (table-set! *xcom* "score" (+ (table-get *xcom* "score" 0) 60))
+        (log! "БАЗА ОТБИТА: +60 очков")))
+  (set! *base-alarm* #f)
+  (set! *b-defense* #f)
+  #t)
+
+(define (first-built-cell)
+  (let ((i 0) (found #f))
+    (while (and (< i (* *base-w* *base-h*)) (not found))
+      (let ((c (base-cell i)))
+        (if (and c (not (string=? (nth c 0) "ACCESS_LIFT"))) (set! found i)))
+      (set! i (+ i 1)))
+    found))
 
 (define (launch-site! st)
   (set! *b-site* st)
@@ -275,6 +312,11 @@
   (poll-input)
   (if (mouse-clicked?) (handle-click!) #f)
   ;; объект: бой закончился — начисляем итог один раз
+  (if (and (eq? *screen* 'battle) *b-defense* *b-over*)
+      (let ((won (eq? *b-over* 'win)))
+        (base-defense-result! won)
+        (set! *screen* 'geo)
+        (set-toast! (if won "БАЗА ОТБИТА" "БАЗА РАЗГРАБЛЕНА"))))
   (if (and (eq? *screen* 'battle) *b-site* *b-over*)
       (let ((won (eq? *b-over* 'win)))
         (site-resolve! *b-site* won)
@@ -294,6 +336,12 @@
   (if (and (eq? *screen* 'battle) (key-pressed? "x"))
       (begin (set! *b-mode* (if (eq? *b-mode* 'grenade) 'shoot 'grenade))
              (set-toast! (if (eq? *b-mode* 'grenade) "РЕЖИМ: ГРАНАТА" "РЕЖИМ: ОГОНЬ"))))
+  (if (and (eq? *screen* 'geo) (key-pressed? "y"))
+      (begin
+        (set! *last-input-frame* *frame*)
+        (if *base-alarm*
+            (base-defense-start!)
+            (set-toast! "ТРЕВОГИ НЕТ"))))
   (if (key-pressed? "g")
       (begin
         (set! *last-input-frame* *frame*)
@@ -389,6 +437,12 @@
   (if (and (eq? *screen* 'battle) (key-pressed? "x"))
       (begin (set! *b-mode* (if (eq? *b-mode* 'grenade) 'shoot 'grenade))
              (set-toast! (if (eq? *b-mode* 'grenade) "РЕЖИМ: ГРАНАТА" "РЕЖИМ: ОГОНЬ"))))
+  (if (and (eq? *screen* 'geo) (key-pressed? "y"))
+      (begin
+        (set! *last-input-frame* *frame*)
+        (if *base-alarm*
+            (base-defense-start!)
+            (set-toast! "ТРЕВОГИ НЕТ"))))
   (if (key-pressed? "g")
       (begin
         (set! *last-input-frame* *frame*)
@@ -402,6 +456,12 @@
   (if (and (eq? *screen* 'battle) (key-pressed? "x"))
       (begin (set! *b-mode* (if (eq? *b-mode* 'grenade) 'shoot 'grenade))
              (set-toast! (if (eq? *b-mode* 'grenade) "РЕЖИМ: ГРАНАТА" "РЕЖИМ: ОГОНЬ"))))
+  (if (and (eq? *screen* 'geo) (key-pressed? "y"))
+      (begin
+        (set! *last-input-frame* *frame*)
+        (if *base-alarm*
+            (base-defense-start!)
+            (set-toast! "ТРЕВОГИ НЕТ"))))
   (if (key-pressed? "g")
       (begin (set-toast! (string-append "ПАКТ: " (xcom! 'trade-deal "usa" (table-get (country-selected) "id" "usa"))))
              (set! *last-input-frame* *frame*)))
@@ -472,11 +532,10 @@
      (lambda (st)
        (let ((x (lon->x (nth st 3)))
              (y (lat->y (nth st 4)))
-             (col (if (string=? (nth st 0) "terror")
-                      (list 1.0 0.35 0.85)
-                      (if (string=? (nth st 0) "landed")
-                          (list 0.55 0.65 1.0)
-                          (list 1.0 0.80 0.25)))))
+             (col (cond ((string=? (nth st 0) "terror") (list 1.0 0.35 0.85))
+                        ((string=? (nth st 0) "landed") (list 0.55 0.65 1.0))
+                        ((string=? (nth st 0) "alien_base") (list 0.75 0.35 1.0))
+                        (else (list 1.0 0.80 0.25)))))
          (if (= i *site-sel*)
              (begin
                (gpu-fill-rect (- x 3) (- y 3) 9 9 (nth col 0) (nth col 1) (nth col 2))
@@ -1114,6 +1173,10 @@
     (draw-base-marker)
     (draw-panel)
     (draw-log)))
+  (if (and (eq? *screen* 'geo) *base-alarm*)
+      (begin
+        (gpu-fill-rect-a 60 20 200 12 0.35 0.05 0.05 0.75)
+        (draw-text "ТРЕВОГА: ИДУТ НА БАЗУ — Y ОБОРОНА" 66 23 1 (list 1.0 0.75 0.60))))
   (draw-toast)
   (gpu-present))
 

@@ -18,7 +18,8 @@
   (length *sites*))
 
 (define (site-title kind)
-  (cond ((string=? kind "crash") "КРУШЕНИЕ")
+  (cond ((string=? kind "alien_base") "БАЗА ПРИШЕЛЬЦЕВ")
+        ((string=? kind "crash") "КРУШЕНИЕ")
         ((string=? kind "terror") "ТЕРРОР")
         ((string=? kind "landed") "ПОСАДКА")
         (else "ЦЕЛЬ")))
@@ -43,7 +44,7 @@
   ;; сайты живут ограниченное время: истёк — пришельцы замели следы
   (let ((out '()))
     (for-each (lambda (s)
-                (let ((t (- (nth s 5) 1)))
+                (let ((t (if (>= (nth s 5) 1000) 9999 (- (nth s 5) 1))))
                   (if (<= t 0)
                       (begin
                         (stat-add! "sites_expired" 1)
@@ -74,7 +75,8 @@
 
 (define (site-aliens s)
   ;; сколько пришельцев на объекте: террор/посадка крупнее крушения
-  (cond ((string=? (nth s 0) "terror") 5)
+  (cond ((string=? (nth s 0) "alien_base") 6)
+        ((string=? (nth s 0) "terror") 5)
         ((string=? (nth s 0) "landed") 4)
         (else 3)))
 
