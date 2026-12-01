@@ -59,6 +59,7 @@
   (set! *b-turn* 'xcom)
   (set! *b-over* #f)
   (set! *b-log* "ОПЕРАЦИЯ НАЧАТА")
+  (set! *b-smoke* '())
   ;; стены по периметру + случайные укрытия внутри (не на стартовых линиях)
   (let ((x 0) (y 0))
     (while (< y *b-h*)
@@ -90,7 +91,9 @@
            (table-set! u "tu-cost" wtu)
            (table-set! u "dmg" wpow)
            (table-set! u "weapon" wid)
-           (table-set! u "ammo" wclip))
+           (table-set! u "ammo" wclip)
+           (table-set! u "grenades" 2)
+           (table-set! u "reactions" (table-get sol "reactions" 35)))
          (table-set! u "soldier" sol)
          (set! *b-units* (cons u *b-units*)))
        (set! i (+ i 1)))
@@ -105,6 +108,8 @@
          (table-set! a "tu-cost" 30)
          (table-set! a "dmg" 85)
          (table-set! a "weapon" "ALIEN_HEAVY_PLASMA")
+         (table-set! a "grenades" 1)
+         (table-set! a "reactions" 40)
          (table-set! a "ammo" 99)
          (set! *b-units* (cons a *b-units*)))
        (set! i (+ i 1)))
@@ -146,6 +151,37 @@
       (set! i (+ i 1)))
     found))
 
+;; ——— дым ———
+(define *b-smoke* '())
+
+(define (b-smoke? x y)
+  (let ((found #f))
+    (for-each (lambda (c)
+                (if (and (= (car c) x) (= (cadr c) y) (nth c 2)) (set! found #t)))
+              *b-smoke*)
+    found))
+
+(define (b-smoke-add! x y ttl)
+  (let ((dx -1) (dy -1))
+    (while (< dx 2)
+      (while (< dy 2)
+        (if (and (>= (+ x dx) 0) (< (+ x dx) *b-w*) (>= (+ y dy) 0) (< (+ y dy) *b-h*))
+            (set! *b-smoke* (cons (list (+ x dx) (+ y dy) ttl) *b-smoke*)))
+        (set! dy (+ dy 1)))
+      (set! dy -1)
+      (set! dx (+ dx 1))))
+  (length *b-smoke*))
+
+(define (b-smoke-step!)
+  ;; срок жизни облака уменьшается каждый ход
+  (let ((out '()))
+    (for-each (lambda (c)
+                (let ((t (- (nth c 2) 1)))
+                  (if (> t 0) (set! out (cons (list (car c) (cadr c) t) out)))))
+              *b-smoke*)
+    (set! *b-smoke* out)
+    (length *b-smoke*)))
+
 ;; ——— LOS (Брезенхэм по клеткам) ———
 (define (b-los? x0 y0 x1 y1)
   (let* ((dx (abs (- x1 x0))) (dy (abs (- y1 y0)))
@@ -155,11 +191,71 @@
       (let ((e2 (* 2 err)))
         (if (> e2 (- 0 dy)) (begin (set! err (- err dy)) (set! x (+ x sx))))
         (if (< e2 dx) (begin (set! err (+ err dx)) (set! y (+ y sy)))))
-      (if (and (not (= x x1)) (not (= y y1)) (b-wall? x y)) (set! blocked #t))
+      (if (and (not (= x x1)) (not (= y y1))
+               (or (b-wall? x y) (b-smoke? x y)))
+          (set! blocked #t))
       (set! guard (+ guard 1)))
     (not blocked)))
 
 ;; ——— действия ———
+;; ——— граната: радиус 2, урон падает с расстоянием, оставляет дым ———
+(define (b-explode! tx ty power)
+  ;; граната: радиус 2, урон падает с расстоянием; с шансом 30% пришелец
+  ;; достаётся оглушённым (пленный), иначе погибает
+  (for-each
+   (lambda (u)
+     (if (table-get u "alive" #f)
+         (let ((d (max (abs (- (table-get u "x" 0) tx))
+                       (abs (- (table-get u "y" 0) ty)))))
+           (if (<= d 2)
+               (let ((dmg (- power (* 9 d))))
+                 (table-set! u "hp" (- (table-get u "hp" 0) dmg))
+                 (if (<= (table-get u "hp" 0) 0)
+                     (if (and (eq? (table-get u "side" 'x) 'alien)
+                              (< (random-int 1 100) 30))
+                         (begin
+                           (table-set! u "stunned" #t)
+                           (table-set! u "alive" #f)
+                           (table-set! *xcom* "prisoners"
+                                       (+ (table-get *xcom* "prisoners" 0) 1))
+                           (set! *b-log* (string-append (table-get u "name" "")
+                                                        ": ОГЛУШЁН — ПЛЕННЫЙ")))
+                         (begin
+                           (table-set! u "alive" #f)
+                           (set! *b-log* (string-append (table-get u "name" "") " УБИТ"))))
+                     #f))
+               #f))
+         #f))
+   *b-units*)
+  (b-smoke-add! tx ty 3)
+  *b-log*)
+
+(define (b-grenade! thrower tx ty)
+  (if (< (table-get thrower "tu" 0) 25) "НЕТ TU"
+      (if (<= (table-get thrower "grenades" 0) 0) "НЕТ ГРАНАТ"
+          (begin
+            (table-set! thrower "tu" (- (table-get thrower "tu" 0) 25))
+            (table-set! thrower "grenades" (- (table-get thrower "grenades" 0) 1))
+            (b-explode! tx ty 45)
+            "ГРАНАТА"))))
+
+;; ——— реакции: движение под огнём вызывает ответный выстрел ———
+(define (b-reactions! mover)
+  (let ((shots 0))
+    (for-each
+     (lambda (e)
+       (if (and (table-get e "alive" #f)
+                (not (eq? (table-get e "side" 'x) (table-get mover "side" 'x)))
+                (>= (table-get e "tu" 0) (table-get e "tu-cost" 25))
+                (b-los? (table-get e "x" 0) (table-get e "y" 0)
+                        (table-get mover "x" 0) (table-get mover "y" 0))
+                (< (random-int 1 100) (table-get e "reactions" 35)))
+           (begin
+             (b-shoot! e mover)
+             (set! shots (+ shots 1)))))
+     *b-units*)
+    shots))
+
 (define (b-move! u dx dy)
   (if (or (not (eq? (table-get u "side" 'x) 'xcom))
           (< (table-get u "tu" 0) 4))
@@ -174,6 +270,8 @@
           (table-set! u "x" nx)
           (table-set! u "y" ny)
           (table-set! u "tu" (- (table-get u "tu" 0) 4))
+          (b-check-end!)
+          (if (not *b-over*) (b-reactions! u))
           "ОК")))))
 
 (define (b-shoot! shooter target)
@@ -219,6 +317,7 @@
     tgt))
 
 (define (b-ai-step-one a)
+  ;; пришелец с гранатой может бросить её по цели, если та рядом
   ;; один расход TU: огонь при линии огня, иначе шаг к цели
   (let ((tgt (b-ai-target a)))
     (if (not tgt) #f
@@ -264,6 +363,7 @@
   (if *b-over* #f
       (begin
         (b-ai-step!)
+        (b-smoke-step!)
         (b-check-end!)
         (if (not *b-over*)
             (begin

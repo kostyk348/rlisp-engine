@@ -139,12 +139,14 @@
   (and (>= mx x) (< mx (+ x w)) (>= my y) (< my (+ y h))))
 
 (define *b-site* #f)
+(define *b-mode* 'shoot)   ;; 'shoot | 'grenade
 
 (define (launch-site! st)
   (set! *b-site* st)
   (battle-load-art!)
   (battle-new (site-aliens st))
   (set! *screen* 'battle)
+  (set! *b-mode* 'shoot)
   (set-toast! "БОЙ НА ОБЪЕКТЕ"))
 
 (define (handle-click!)
@@ -185,6 +187,9 @@
                (u (b-unit-at gx gy))
                (sel (nth *b-units* *b-sel*)))
           (cond
+           ((and sel (eq? *b-mode* 'grenade))
+            (set-toast! (b-grenade! sel gx gy))
+            (set! *b-mode* 'shoot))
            ((and u (eq? (table-get u "side" 'x) 'xcom))
             (let ((i 0))
               (for-each (lambda (v) (if (eq? v u) (set! *b-sel* i)) (set! i (+ i 1)))
@@ -286,6 +291,9 @@
         (set! *screen* (if (eq? *screen* 'manuf) 'geo 'manuf))
         (set! *last-input-frame* *frame*)
         (set-toast! (if (eq? *screen* 'manuf) "ПРОИЗВОДСТВО" "КАРТА МИРА"))))
+  (if (and (eq? *screen* 'battle) (key-pressed? "x"))
+      (begin (set! *b-mode* (if (eq? *b-mode* 'grenade) 'shoot 'grenade))
+             (set-toast! (if (eq? *b-mode* 'grenade) "РЕЖИМ: ГРАНАТА" "РЕЖИМ: ОГОНЬ"))))
   (if (key-pressed? "g")
       (begin
         (set! *last-input-frame* *frame*)
@@ -378,6 +386,9 @@
   (if (key-pressed? "i")
       (begin (set-toast! (string-append "ПЕРЕХВАТ: " (xcom! 'intercept)))
              (set! *last-input-frame* *frame*)))
+  (if (and (eq? *screen* 'battle) (key-pressed? "x"))
+      (begin (set! *b-mode* (if (eq? *b-mode* 'grenade) 'shoot 'grenade))
+             (set-toast! (if (eq? *b-mode* 'grenade) "РЕЖИМ: ГРАНАТА" "РЕЖИМ: ОГОНЬ"))))
   (if (key-pressed? "g")
       (begin
         (set! *last-input-frame* *frame*)
@@ -388,6 +399,9 @@
   (if (key-pressed? "f")
       (begin (set-toast! (string-append "ФРАКЦИЯ: " (xcom! 'fund-faction (table-get (country-selected) "id" "usa") 50.0)))
              (set! *last-input-frame* *frame*)))
+  (if (and (eq? *screen* 'battle) (key-pressed? "x"))
+      (begin (set! *b-mode* (if (eq? *b-mode* 'grenade) 'shoot 'grenade))
+             (set-toast! (if (eq? *b-mode* 'grenade) "РЕЖИМ: ГРАНАТА" "РЕЖИМ: ОГОНЬ"))))
   (if (key-pressed? "g")
       (begin (set-toast! (string-append "ПАКТ: " (xcom! 'trade-deal "usa" (table-get (country-selected) "id" "usa"))))
              (set! *last-input-frame* *frame*)))
@@ -815,6 +829,13 @@
 (define (b-screen-x gx) (+ 8 (* gx 16)))
 (define (b-screen-y gy) (+ 24 (* gy 16)))
 
+(define (draw-b-smoke)
+  (for-each (lambda (c)
+              (let ((x (+ 8 (* (car c) 16)))
+                    (y (+ 24 (* (cadr c) 16))))
+                (gpu-fill-rect-a x y 16 16 0.70 0.72 0.75 0.30)))
+            *b-smoke*))
+
 (define (draw-battle)
   (gpu-clear 0.02 0.03 0.05)
   (gpu-fill-rect 0 0 320 14 0.06 0.05 0.05)
@@ -836,6 +857,8 @@
             (gpu-fill-rect px py 15 1 0.18 0.20 0.24))
           (set! x (+ x 1)))
         (set! y (+ y 1)))))
+  ;; дым поверх плиток, под юнитами
+  (draw-b-smoke)
   ;; юниты спрайтами (CC0, 32x32 → 16x16)
   (let ((i 0))
     (for-each
@@ -877,13 +900,24 @@
           (draw-text (string-append "X " (number->string (table-get sel "x" 0))
                                     " Y " (number->string (table-get sel "y" 0)))
                      204 54 1 (list 0.7 0.75 0.8))))
-  (draw-text "ПИСТОЛЕТ" 204 70 1 (list 0.65 0.7 0.75))
-  (draw-text "УРОН 26" 204 78 1 (list 0.65 0.7 0.75))
-  (draw-text "ТОЧН 60" 204 86 1 (list 0.65 0.7 0.75))
-  (draw-text "TU 18" 204 94 1 (list 0.65 0.7 0.75))
+  (let ((sel (nth *b-units* *b-sel*)))
+    (if sel
+        (begin
+          (draw-text (weapon-short (table-get sel "weapon" "STR_RIFLE")) 204 68 1 (list 0.70 0.80 0.88))
+          (draw-text (string-append "УРОН " (number->string (table-get sel "dmg" 26)))
+                     204 76 1 (list 0.75 0.80 0.75))
+          (draw-text (string-append "ТОЧН " (number->string (floor (table-get sel "acc" 55))))
+                     204 84 1 (list 0.75 0.80 0.75))
+          (draw-text (string-append "TU " (number->string (table-get sel "tu-cost" 25))
+                                    "  ПАТР " (number->string (table-get sel "ammo" 0)))
+                     204 92 1 (list 0.75 0.80 0.75))
+          (draw-text (string-append "ГРАНАТ " (number->string (table-get sel "grenades" 0)))
+                     204 100 1 (list 0.85 0.75 0.55)))))
   (draw-text (string-append "СВОИ " (number->string (b-side-alive 'xcom))
                             " / ЧУЖИЕ " (number->string (b-side-alive 'alien)))
-             204 110 1 (list 0.75 0.85 0.75))
+             204 118 1 (list 0.75 0.85 0.75))
+  (draw-text (string-append "ДЫМ " (number->string (length *b-smoke*)))
+             204 126 1 (list 0.70 0.75 0.80))
   ;; кнопка конца хода
   (gpu-fill-rect 204 190 110 14 0.20 0.12 0.12)
   (gpu-fill-rect 204 190 110 1 0.85 0.35 0.30)
