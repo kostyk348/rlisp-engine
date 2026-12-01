@@ -138,6 +138,15 @@
 (define (in-rect? mx my x y w h)
   (and (>= mx x) (< mx (+ x w)) (>= my y) (< my (+ y h))))
 
+(define *b-site* #f)
+
+(define (launch-site! st)
+  (set! *b-site* st)
+  (battle-load-art!)
+  (battle-new (site-aliens st))
+  (set! *screen* 'battle)
+  (set-toast! "БОЙ НА ОБЪЕКТЕ"))
+
 (define (handle-click!)
   (let ((mx (mouse-x)) (my (mouse-y)))
     (cond
@@ -231,7 +240,12 @@
        (else #f)))
      ;; карта: клик по НЛО — выбор для перехвата, иначе по стране
      ((< my 160)
-      (let ((ui (ufo-at mx my)))
+      (let ((si (site-at mx my)))
+        (if (>= si 0)
+            (begin
+              (set! *site-sel* si)
+              (set-toast! (string-append (site-title (nth (nth *sites* si) 0)) " — G ВЫЛЕТ")))
+          (let ((ui (ufo-at mx my)))
         (if (>= ui 0)
             (begin
               (set! *ufo-sel* ui)
@@ -240,7 +254,7 @@
               (if c
                   (begin
                     (set! *sel* (table-get c "i" 0))
-                    (set-toast! (string-append "ВЫБРАНО: " (id-upper c)))))))))
+                    (set-toast! (string-append "ВЫБРАНО: " (id-upper c)))))))))))
      (else #f))))
 
 (define (update dt)
@@ -255,6 +269,13 @@
         (set-toast! (string-append "МИР ГОТОВ: " (number->string (length *countries*)) " СТРАН"))))
   (poll-input)
   (if (mouse-clicked?) (handle-click!) #f)
+  ;; объект: бой закончился — начисляем итог один раз
+  (if (and (eq? *screen* 'battle) *b-site* *b-over*)
+      (let ((won (eq? *b-over* 'win)))
+        (site-resolve! *b-site* won)
+        (set! *b-site* #f)
+        (set! *screen* 'geo)
+        (set-toast! (if won "ОБЪЕКТ ЗАЧИЩЕН: ТРОФЕИ И ОЧКИ" "ОТСТУПЛЕНИЕ: ОБЪЕКТ ОСТАЛСЯ"))))
   (set! *frame* (+ *frame* 1))
   ;; экран исследований
   (if (and (eq? *screen* 'roster) (key-pressed? "h"))
@@ -265,6 +286,13 @@
         (set! *screen* (if (eq? *screen* 'manuf) 'geo 'manuf))
         (set! *last-input-frame* *frame*)
         (set-toast! (if (eq? *screen* 'manuf) "ПРОИЗВОДСТВО" "КАРТА МИРА"))))
+  (if (key-pressed? "g")
+      (begin
+        (set! *last-input-frame* *frame*)
+        (let ((st (site-selected)))
+          (if st
+              (launch-site! st)
+              (set-toast! "ОБЪЕКТ НЕ ВЫБРАН (КЛИК ПО МЕТКЕ)")))))
   (if (key-pressed? "f")
       (begin
         (set! *last-input-frame* *frame*)
@@ -350,6 +378,13 @@
   (if (key-pressed? "i")
       (begin (set-toast! (string-append "ПЕРЕХВАТ: " (xcom! 'intercept)))
              (set! *last-input-frame* *frame*)))
+  (if (key-pressed? "g")
+      (begin
+        (set! *last-input-frame* *frame*)
+        (let ((st (site-selected)))
+          (if st
+              (launch-site! st)
+              (set-toast! "ОБЪЕКТ НЕ ВЫБРАН (КЛИК ПО МЕТКЕ)")))))
   (if (key-pressed? "f")
       (begin (set-toast! (string-append "ФРАКЦИЯ: " (xcom! 'fund-faction (table-get (country-selected) "id" "usa") 50.0)))
              (set! *last-input-frame* *frame*)))
@@ -416,6 +451,27 @@
     (gpu-fill-rect (- x 2) (+ y 4) 5 2 0.35 0.95 0.55)
     (gpu-fill-rect x (+ y 3) 1 1 1.0 1.0 1.0)
     (draw-text "БАЗА" (- x 8) (+ y 8) 1 (list 0.45 0.95 0.60))))
+
+(define (draw-sites)
+  (let ((i 0))
+    (for-each
+     (lambda (st)
+       (let ((x (lon->x (nth st 3)))
+             (y (lat->y (nth st 4)))
+             (col (if (string=? (nth st 0) "terror")
+                      (list 1.0 0.35 0.85)
+                      (if (string=? (nth st 0) "landed")
+                          (list 0.55 0.65 1.0)
+                          (list 1.0 0.80 0.25)))))
+         (if (= i *site-sel*)
+             (begin
+               (gpu-fill-rect (- x 3) (- y 3) 9 9 (nth col 0) (nth col 1) (nth col 2))
+               (gpu-fill-rect (- x 1) (- y 1) 5 5 1.0 1.0 1.0))
+             (begin
+               (gpu-fill-rect (- x 2) y 5 2 (nth col 0) (nth col 1) (nth col 2))
+               (gpu-fill-rect (- x 1) (- y 2) 3 7 (nth col 0) (nth col 1) (nth col 2)))))
+       (set! i (+ i 1)))
+     *sites*)))
 
 (define (draw-ufos)
   (let ((i 0))
@@ -508,7 +564,7 @@
                                     "  SHOT " (number->string (stat "ufo_shot_by_country"))
                                     "  MISS " (number->string (stat "ufo_completed")))
                      3 (+ y 11) 1 (list 0.90 0.60 0.45))
-          (draw-text (craft-status-line) 3 (+ y 30) 1 (list 0.55 0.88 0.95))
+          (draw-text (craft-status-line) 198 (+ y 38) 1 (list 0.55 0.88 0.95))
           (draw-threat-bar 250 (+ y 10) 20)
           (draw-text (string-append "SELECT: " (id-upper sel))
                      3 (+ y 22) 1 (list 1.0 1.0 0.55))
@@ -964,10 +1020,9 @@
                               ((string=? st "destroyed") (set! gone (+ gone 1)))
                               (else #f))))))
               (craft-index->table))
-    (string-append "КРАФТ " (number->string ready) " ГОТОВ"
-                   (if (> busy 0) (string-append " " (number->string busy) " В БОЮ") "")
-                   (if (> repair 0) (string-append " " (number->string repair) " РЕМОНТ") "")
-                   "  F ПЕРЕХВАТ")))
+    (string-append "КР " (number->string ready) " ГОТ"
+                   (if (> busy 0) (string-append " " (number->string busy) "БОЙ") "")
+                   (if (> repair 0) (string-append " " (number->string repair) "РЕМ") ""))))
 
 (define (weapon-short id)
   (if (and (>= (string-length id) 4) (string=? (cut-str id 4) "STR_"))
@@ -1021,6 +1076,7 @@
     (draw-map)
     (draw-countries)
     (draw-ufos)
+    (draw-sites)
     (draw-base-marker)
     (draw-panel)
     (draw-log)))

@@ -130,6 +130,8 @@
      ((string=? result "shot-down")
       (set! *ufos* (remove-ufo ufo))
       (table-set! *xcom* "score" (+ (table-get *xcom* "score" 0) 40))
+      (if (and ufo (nth ufo 1)) #t #f)
+      (if ufo (site-add! "crash" ufo (nth (nth ufo 2) 0) (nth ufo 1) 80 6))
       (log! "НЛО СБИТ ПЕРЕХВАТЧИКОМ X-COM"))
      ((string=? result "escaped") (log! "НЛО ушёл от перехвата"))
      ((string=? result "lost")

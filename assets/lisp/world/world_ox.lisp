@@ -30,6 +30,7 @@
 (load "assets/lisp/world/manuf.lisp")
 (load "assets/lisp/world/roster.lisp")
 (load "assets/lisp/world/persist.lisp")
+(load "assets/lisp/world/sites.lisp")
 (load "assets/lisp/world/air.lisp")
 
 ;; ─────────────────────────── утилиты ───────────────────────────
@@ -412,7 +413,9 @@
                             (table-set! c "alien" (fclamp (- (table-get c "alien" 5.0) 2.0) 0.0 100.0))
                             (table-set! c "readiness" (fclamp (- (table-get c "readiness" 55.0) 1.5) 0.0 100.0))
                             (log! (string-append (table-get c "name" "")
-                                                 " сбила НЛО (" ufo-info ") — трофеи ушли"))))))))
+                                                 " сбила НЛО (" ufo-info ") — трофеи ушли"))
+                            (site-add! "crash" u (nth (nth u 2) 0) region
+                                       (max 40 (nth u 4)) 6)))))))
           cs)
          (if downed
              #f
@@ -423,6 +426,12 @@
                                  (+ (table-get region "alienScore" 0) (nth u 4)))
                      (stat-add! "ufo_completed" 1)
                      (if (not (null? cs)) (blame! (car cs) (nth u 4)))
+                     (let ((mid (nth (nth u 2) 0)))
+                       (cond ((string=? mid "alien_terror")
+                              (site-add! "terror" u mid region 200 4))
+                             ((string=? mid "alien_supply")
+                              (site-add! "landed" u mid region 120 5))
+                             (else #f)))
                      (each-country
                       (lambda (c)
                         (table-set! c "activityAlien"
@@ -955,6 +964,7 @@
   (w-manuf-step!)
   (craft-repair-step!)
   (dogfight-step!)
+  (site-step!)
   (w-xcom-research!)
   (if (= (mod *day* 30) 0) (w-month!))
   *day*)
@@ -970,7 +980,7 @@
             (list w-spawn! w-defense! w-research! w-economy! w-procurement!
                   w-trade! w-crisis! w-diplomacy! w-espionage! w-proxy!
                   w-agencies! w-base-step! w-manuf-step! w-xcom-research!
-                  craft-repair-step! dogfight-step!))
+                  craft-repair-step! dogfight-step! site-step!))
   (set! *sys-i* 0)
   *sys-n*)
 
