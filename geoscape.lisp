@@ -14,6 +14,7 @@
 (load "assets/lisp/textures.lisp")
 (load "assets/lisp/input.lisp")
 (load "assets/lisp/world/world_ox.lisp")
+(load "assets/lisp/world/music.lisp")
 
 ;; ─────────────────────────── состояние экрана ───────────────────────────
 
@@ -148,6 +149,7 @@
   (battle-load-art!)
   (battle-new 77)
   (set! *screen* 'battle)
+  (music-start! "battle")
   (set! *b-mode* 'shoot)
   (set-toast! "ЗАЩИТА БАЗЫ X-COM"))
 
@@ -183,6 +185,7 @@
   (battle-load-art!)
   (battle-new (site-aliens st))
   (set! *screen* 'battle)
+  (music-start! "battle")
   (set! *b-mode* 'shoot)
   (set-toast! "БОЙ НА ОБЪЕКТЕ"))
 
@@ -318,6 +321,7 @@
      (else #f))))
 
 (define (update-menu!)
+  (music-step!)
   (poll-input)
   (if (mouse-clicked?) (menu-click!) #f)
   (if (or (key-pressed? "s") (key-pressed? "down"))
@@ -330,10 +334,11 @@
 
 (define (update dt)
   (if (eq? *screen* 'menu)
-      (update-menu!)
+      (begin (music-start! "menu") (update-menu!))
       (update-game dt)))
 
 (define (update-game dt)
+  (music-step!)
   ;; hot-reload пересобирает окружение и обнуляет мир: пересоздаём, иначе
   ;; мод на пустом списке стран = деление на ноль (кадр 435 в прогоне)
   (if (or (not (defined? '*countries*)) (= (length *countries*) 0))
@@ -361,6 +366,9 @@
   ;; экран исследований
   (if (and (eq? *screen* 'roster) (key-pressed? "h"))
       (set-toast! (roster-hire!))
+      #f)
+  (if (and (eq? *screen* 'geo) (key-pressed? "n"))
+      (set-toast! (music-toggle!))
       #f)
   (if (key-pressed? "m")
       (begin
@@ -779,6 +787,7 @@
   (set! *ufo-sel* -1)
   (set! *site-sel* -1)
   (set! *screen* 'geo)
+  (music-start! "geo")
   (set! *started* #t)
   (set-toast! (string-append "НОВАЯ ИГРА: " (difficulty-name *difficulty*)
                              " · 16 СТРАН")))
