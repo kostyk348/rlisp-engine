@@ -25,7 +25,7 @@
 (define *accum* 0.0)
 (define *frame* 0)
 (define *last-input-frame* 0)
-(define *screen* 'geo)          ;; 'geo | research | agencies | base | battle | manuf | paedia | roster
+(define *screen* 'geo)          ;; 'geo | research | agencies | base | battle | manuf | paedia | roster | stores
 (define *rsel* 0)
 (define *rscroll* 0)
 (define *rfilter* 'avail)       ;; 'avail | 'all
@@ -200,6 +200,11 @@
               (let ((sol (nth *roster* j)))
                 (if sol (set-toast! (string-append "ОРУЖИЕ: " (weapon-short (soldier-cycle-weapon! sol)))))))))
        (else #f)))
+     ;; склад: кнопка допроса
+     ((eq? *screen* 'stores)
+      (if (in-rect? mx my 4 30 110 13)
+          (set-toast! (xcom-interrogate!))
+          #f))
      ;; производство: строка списка / кнопка СТРОИТЬ
      ((eq? *screen* 'manuf)
       (cond
@@ -361,6 +366,11 @@
   (if (key-pressed? "l")
       (begin (set-toast! (w-load "saves/xcom.json"))
              (set! *last-input-frame* *frame*)))
+  (if (key-pressed? "i")
+      (begin
+        (set! *screen* (if (eq? *screen* 'stores) 'geo 'stores))
+        (set! *last-input-frame* *frame*)
+        (set-toast! (if (eq? *screen* 'stores) "СКЛАД" "КАРТА МИРА"))))
   (if (key-pressed? "p")
       (begin
         (set! *screen* (if (eq? *screen* 'roster) 'geo 'roster))
@@ -994,6 +1004,42 @@
 
 ;; ─────────────────────────── производство ───────────────────────────
 
+(define (draw-stores)
+  (gpu-clear 0.03 0.04 0.07)
+  (gpu-fill-rect 0 0 320 14 0.05 0.08 0.06)
+  (gpu-fill-rect 0 14 320 1 0.30 0.70 0.45)
+  (draw-text "СКЛАД И ПЛЕННЫЕ" 4 4 1 (list 0.80 0.95 0.75))
+  (draw-text (string-append "КАЗНА " (number->string (floor (table-get *xcom* "treasury" 0.0))) "K")
+             210 4 1 (list 0.85 0.85 0.70))
+  ;; пленные + допрос
+  (draw-text (string-append "ПЛЕННЫХ: " (number->string (table-get *xcom* "prisoners" 0)))
+             4 20 1 (list 0.95 0.80 0.55))
+  (gpu-fill-rect 4 30 110 13 0.12 0.22 0.16)
+  (draw-text "ДОПРОС (I)" 12 33 1 (list 0.85 0.90 0.75))
+  ;; трофеи и склад
+  (draw-text "ИЗДЕЛИЯ" 4 50 1 (list 0.70 0.85 0.75))
+  (let ((j 0))
+    (for-each (lambda (id)
+                (if (and (< j 14) (> (stores-of id) 0))
+                    (begin
+                      (draw-text (cut-str id 18) 8 (+ 60 (* j 8)) 1 (list 0.85 0.90 0.92))
+                      (draw-text (string-append "x" (number->string (stores-of id)))
+                                 150 (+ 60 (* j 8)) 1 (list 0.75 0.85 0.70)))
+                      (set! j (+ j 1))))
+              *mids*))
+  ;; правая колонка: крафты, бойцы, трофеи
+  (gpu-fill-rect 200 18 116 190 0.05 0.06 0.08)
+  (draw-text (string-append "ТРОФЕИ " (number->string (table-get *xcom* "salvage" 0))) 204 22 1 (list 0.90 0.85 0.55))
+  (draw-text (craft-status-line) 204 32 1 (list 0.55 0.88 0.95))
+  (draw-text (string-append "БОЙЦОВ " (number->string (length *roster*))
+                            " РАН " (number->string (roster-wounded-count)))
+             204 42 1 (list 0.85 0.85 0.75))
+  (draw-text (string-append "ПРИШЕЛЬЦЕВ В МИРЕ " (number->string (length *ufos*)))
+             204 52 1 (list 0.95 0.70 0.60))
+  (draw-text (string-append "ОБЪЕКТОВ " (number->string (length *sites*)))
+             204 62 1 (list 0.95 0.85 0.55))
+  (draw-text "МЫШЬ/I ДОПРОС   I КАРТА" 4 226 1 (list 0.55 0.62 0.75)))
+
 (define (draw-manuf)
   (gpu-clear 0.03 0.04 0.07)
   (gpu-fill-rect 0 0 320 14 0.05 0.08 0.13)
@@ -1163,6 +1209,7 @@
 
 (define (draw)
   (cond
+   ((eq? *screen* 'stores) (draw-stores))
    ((eq? *screen* 'roster) (draw-roster))
    ((eq? *screen* 'manuf) (draw-manuf))
    ((eq? *screen* 'paedia) (draw-paedia))

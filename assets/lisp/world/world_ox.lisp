@@ -965,6 +965,30 @@
 (define *sys-n* 0)
 (define *sys-i* 0)
 
+(define (xcom-interrogate!)
+  ;; допрос пленного: очки исследований, разведданные стране, шанс открыть тему
+  (let ((n (table-get *xcom* "prisoners" 0)))
+    (if (<= n 0) "НЕТ ПЛЕННЫХ"
+        (begin
+          (table-set! *xcom* "prisoners" (- n 1))
+          (table-set! *xcom* "rp" (+ (table-get *xcom* "rp" 0) 30))
+          (let ((c (nth *countries* (mod (random-int 0 1000) (max 1 (length *countries*))))))
+            (table-set! c "intel" (+ (table-get c "intel" 15) 5)))
+          ;; шанс открыть неизвестную тему из исследований пришельцев
+          (let ((opened ""))
+            (for-each (lambda (r)
+                        (if (and (string=? opened "")
+                                 (>= (string-length (nth r 0)) 5)
+                                 (string=? (cut-str (nth r 0) 5) "ALIEN")
+                                 (not (table-has? (table-get *xcom* "done") (nth r 0))))
+                            (begin
+                              (table-set! (table-get *xcom* "done") (nth r 0) 1)
+                              (set! opened (nth r 0)))))
+                      *ox-research*)
+            (log! (string-append "ДОПРОС: +30 очков исследований"
+                                 (if (string=? opened "") "" (string-append ", тема " opened))))
+            (string-append "ДОПРОС ОК" (if (string=? opened "") "" " +ТЕМА")))))))
+
 (define (w-tick!)
   (set! *day* (+ *day* 1))
   (set! *wave* (+ *wave* 0.002))
