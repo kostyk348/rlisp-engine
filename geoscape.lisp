@@ -254,6 +254,11 @@
         (set! *screen* (if (eq? *screen* 'manuf) 'geo 'manuf))
         (set! *last-input-frame* *frame*)
         (set-toast! (if (eq? *screen* 'manuf) "ПРОИЗВОДСТВО" "КАРТА МИРА"))))
+  (if (key-pressed? "k")
+      (begin (set-toast! (w-save "saves/xcom.json")) (set! *last-input-frame* *frame*)))
+  (if (key-pressed? "l")
+      (begin (set-toast! (w-load "saves/xcom.json"))
+             (set! *last-input-frame* *frame*)))
   (if (key-pressed? "p")
       (begin
         (set! *screen* (if (eq? *screen* 'roster) 'geo 'roster))
@@ -478,7 +483,7 @@
                (draw-text label (+ bx 3) (+ y 50) 1 (list 0.75 0.88 0.95))))
            (list (list 3 "TAB SELECT") (list 64 "S SPY") (list 125 "I INTERCEPT")
                  (list 186 "F FACTION") (list 247 "G PACT")))
-          (draw-text "SPACE PAUSE  1 2 3 SPEED  A D PAN MAP  R RESEARCH"
+          (draw-text "SPACE PAUSE  1 2 3 SPEED  A D PAN  K SAVE  L LOAD"
                      3 (+ y 62) 1 (list 0.55 0.65 0.80))))))
 
 (define (draw-toast)

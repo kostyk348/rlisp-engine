@@ -29,6 +29,7 @@
 (load "assets/lisp/world/battle.lisp")
 (load "assets/lisp/world/manuf.lisp")
 (load "assets/lisp/world/roster.lisp")
+(load "assets/lisp/world/persist.lisp")
 
 ;; ─────────────────────────── утилиты ───────────────────────────
 
