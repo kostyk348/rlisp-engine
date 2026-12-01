@@ -116,8 +116,11 @@ function loop(t) {
 // клавиатура: только игровые клавиши, чтобы страница не скроллилась
 const keymap = { KeyW:"w", KeyA:"a", KeyS:"s", KeyD:"d", KeyQ:"q", KeyE:"e",
                  KeyR:"r", KeyT:"t", KeyG:"g", KeyB:"b", KeyO:"o", KeyX:"x",
-                 KeyI:"i", KeyF:"f", Space:" ", Tab:"tab", Enter:"enter",
-                 Digit1:"1", Digit2:"2", Digit3:"3",
+                 KeyI:"i", KeyF:"f", KeyK:"k", KeyL:"l", KeyM:"m", KeyN:"n",
+                 KeyP:"p", KeyU:"u", KeyV:"v", KeyY:"y", KeyZ:"z", KeyC:"c",
+                 KeyH:"h", KeyJ:"j",
+                 Space:"space", Tab:"tab", Enter:"enter", Escape:"escape",
+                 Digit1:"1", Digit2:"2", Digit3:"3", Digit4:"4", Digit5:"5",
                  ArrowUp:"w", ArrowDown:"s", ArrowLeft:"a", ArrowRight:"d" };
 function sendKey(e, down) {
   const k = keymap[e.code];

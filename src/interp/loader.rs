@@ -77,6 +77,15 @@ pub static EMBEDDED_LISP: &[(&str, &str)] = &[
         include_str!("../../assets/lisp/world/world_ox.lisp"),
     ),
     ("battle.lisp", include_str!("../../assets/lisp/world/battle.lisp")),
+    ("roster.lisp", include_str!("../../assets/lisp/world/roster.lisp")),
+    ("persist.lisp", include_str!("../../assets/lisp/world/persist.lisp")),
+    ("sites.lisp", include_str!("../../assets/lisp/world/sites.lisp")),
+    ("air.lisp", include_str!("../../assets/lisp/world/air.lisp")),
+    ("xcom_art.lisp", include_str!("../../assets/lisp/world/xcom_art.lisp")),
+    ("terrain.lisp", include_str!("../../assets/lisp/world/terrain.lisp")),
+    ("music.lisp", include_str!("../../assets/lisp/world/music.lisp")),
+    ("ui.lisp", include_str!("../../assets/lisp/world/ui.lisp")),
+
     ("manuf.lisp", include_str!("../../assets/lisp/world/manuf.lisp")),
     (
         "base.lisp",
