@@ -28,6 +28,7 @@
 (load "assets/lisp/world/base.lisp")
 (load "assets/lisp/world/battle.lisp")
 (load "assets/lisp/world/xcom_art.lisp")
+(load "assets/lisp/world/terrain.lisp")
 (load "assets/lisp/world/manuf.lisp")
 (load "assets/lisp/world/roster.lisp")
 (load "assets/lisp/world/persist.lisp")

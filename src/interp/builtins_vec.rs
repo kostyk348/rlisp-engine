@@ -115,6 +115,22 @@ pub fn register_vector_builtins(env: Gc) {
         }
         Ok(Value::F32Vec(Rc::new(RefCell::new(v))))
     });
+    def(env, "f32vec-set!", |args| {
+        need(args, 3)?;
+        let i = int_val(&args[1])?;
+        let v = num_val(&args[2])? as f32;
+        match &args[0] {
+            Value::F32Vec(r) => {
+                let mut b = r.borrow_mut();
+                if i < 0 || i as usize >= b.len() {
+                    return Err(format!("f32vec-set!: индекс {} вне 0..{}", i, b.len()));
+                }
+                b[i as usize] = v;
+                Ok(args[2].clone())
+            }
+            _ => Err("f32vec-set!: нужен f32-вектор".into()),
+        }
+    });
     def(env, "f32vec-length", |args| {
         need(args, 1)?;
         match &args[0] {

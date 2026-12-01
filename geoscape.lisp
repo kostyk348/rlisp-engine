@@ -15,6 +15,7 @@
 (load "assets/lisp/input.lisp")
 (load "assets/lisp/world/world_ox.lisp")
 (load "assets/lisp/world/music.lisp")
+(load "assets/lisp/world/ui.lisp")
 
 ;; ─────────────────────────── состояние экрана ───────────────────────────
 
@@ -146,10 +147,13 @@
 (define (base-defense-start!)
   (set! *b-defense* #t)
   (set! *b-site* #f)
+  (set! *b-biome-hint* "XBASE")
   (battle-load-art!)
   (battle-new 77)
   (set! *screen* 'battle)
+  (b-camera-follow!)
   (music-start! "battle")
+  (b-camera-follow!)
   (set! *b-mode* 'shoot)
   (set-toast! "ЗАЩИТА БАЗЫ X-COM"))
 
@@ -182,10 +186,12 @@
 
 (define (launch-site! st)
   (set! *b-site* st)
+  (set! *b-biome-hint* (biome-for-site st))
   (battle-load-art!)
   (battle-new (site-aliens st))
   (set! *screen* 'battle)
   (music-start! "battle")
+  (b-camera-follow!)
   (set! *b-mode* 'shoot)
   (set-toast! "БОЙ НА ОБЪЕКТЕ"))
 
@@ -240,8 +246,9 @@
        ((in-rect? mx my 204 190 110 14)
         (battle-end-turn!))
        ((and (>= mx 8) (< mx 200) (>= my 24) (< my 216))
-        (let* ((gx (floor (/ (- mx 8) 16)))
-               (gy (floor (/ (- my 24) 16)))
+        (let* ((iso (b-screen->tile mx my))
+               (gx (car iso))
+               (gy (cadr iso))
                (u (b-unit-at gx gy))
                (sel (nth *b-units* *b-sel*)))
           (cond
@@ -349,6 +356,7 @@
         (set! *map-tex* (texture-load "assets/geoscape/map.png"))
         (set-toast! (string-append "МИР ГОТОВ: " (number->string (length *countries*)) " СТРАН"))))
   (poll-input)
+  (if (and (eq? *screen* 'geo) *globe-mode*) (globe-step!) #f)
   (if (mouse-clicked?) (handle-click!) #f)
   ;; объект: бой закончился — начисляем итог один раз
   (if (and (eq? *screen* 'battle) *b-defense* *b-over*)
@@ -375,6 +383,15 @@
         (set! *screen* (if (eq? *screen* 'manuf) 'geo 'manuf))
         (set! *last-input-frame* *frame*)
         (set-toast! (if (eq? *screen* 'manuf) "ПРОИЗВОДСТВО" "КАРТА МИРА"))))
+  ;; камера в бою: WASD/стрелки водят вид, C — к выбранному бойцу
+  (if (eq? *screen* 'battle)
+      (begin
+        (if (key-down? "a") (set! *b-cam-x* (+ *b-cam-x* 6)))
+        (if (key-down? "d") (set! *b-cam-x* (- *b-cam-x* 6)))
+        (if (key-down? "w") (set! *b-cam-y* (+ *b-cam-y* 4)))
+        (if (key-down? "s") (set! *b-cam-y* (- *b-cam-y* 4)))
+        (if (key-pressed? "c") (b-camera-follow!)))
+      #f)
   (if (and (eq? *screen* 'battle) (key-pressed? "z"))
       (let ((sel (nth *b-units* *b-sel*)))
         (if sel
@@ -495,6 +512,15 @@
   (if (key-pressed? "i")
       (begin (set-toast! (string-append "ПЕРЕХВАТ: " (xcom! 'intercept)))
              (set! *last-input-frame* *frame*)))
+  ;; камера в бою: WASD/стрелки водят вид, C — к выбранному бойцу
+  (if (eq? *screen* 'battle)
+      (begin
+        (if (key-down? "a") (set! *b-cam-x* (+ *b-cam-x* 6)))
+        (if (key-down? "d") (set! *b-cam-x* (- *b-cam-x* 6)))
+        (if (key-down? "w") (set! *b-cam-y* (+ *b-cam-y* 4)))
+        (if (key-down? "s") (set! *b-cam-y* (- *b-cam-y* 4)))
+        (if (key-pressed? "c") (b-camera-follow!)))
+      #f)
   (if (and (eq? *screen* 'battle) (key-pressed? "z"))
       (let ((sel (nth *b-units* *b-sel*)))
         (if sel
@@ -528,6 +554,15 @@
   (if (key-pressed? "f")
       (begin (set-toast! (string-append "ФРАКЦИЯ: " (xcom! 'fund-faction (table-get (country-selected) "id" "usa") 50.0)))
              (set! *last-input-frame* *frame*)))
+  ;; камера в бою: WASD/стрелки водят вид, C — к выбранному бойцу
+  (if (eq? *screen* 'battle)
+      (begin
+        (if (key-down? "a") (set! *b-cam-x* (+ *b-cam-x* 6)))
+        (if (key-down? "d") (set! *b-cam-x* (- *b-cam-x* 6)))
+        (if (key-down? "w") (set! *b-cam-y* (+ *b-cam-y* 4)))
+        (if (key-down? "s") (set! *b-cam-y* (- *b-cam-y* 4)))
+        (if (key-pressed? "c") (b-camera-follow!)))
+      #f)
   (if (and (eq? *screen* 'battle) (key-pressed? "z"))
       (let ((sel (nth *b-units* *b-sel*)))
         (if sel
@@ -709,9 +744,8 @@
     (if (= n 0) 0.0 (/ s (+ 0.0 n)))))
 
 (define (draw-panel)
-  (let ((sel (country-selected)) (y 160))
-    (gpu-fill-rect 0 y 320 78 0.04 0.05 0.09)
-    (gpu-fill-rect 0 y 320 1 0.20 0.55 0.75)
+  (let ((sel (country-selected)) (y 158))
+    (ui-panel 0 y 320 82)
     (if (not sel)
         (begin
           (draw-text "МИР НЕ ЗАГРУЖЕН" 3 (+ y 6) 1 (list 1.0 0.6 0.4))
@@ -807,40 +841,111 @@
         ((= i 2) (menu-load!))
         (else (set-toast! "ВЫХОД: ЗАКРОЙТЕ ОКНО"))))
 
+
+;; ─────────────────────────── 3D-ГЛОБУС ───────────────────────────
+
+(define *globe-mode* #f)
+(define *globe-yaw* 0.6)
+(define *globe-pitch* 0.30)
+(define *globe-r* 96)
+
+(define (globe-project lon lat)
+  ;; широта/долгота → экран (та же математика, что в нативном globe-draw).
+  ;; В данных стран долгота 0..360, а широта хранится с обратным знаком
+  ;; (y-вниз карты), поэтому нормализуем перед проекцией.
+  (let* ((lon (if (> lon 180) (- lon 360) lon))
+         (lat (- lat))
+         (la (* lat (/ 3.14159265 180.0)))
+         (lo (* lon (/ 3.14159265 180.0)))
+         (y2 (sin la))
+         (x2 (* (cos la) (sin lo)))
+         (z2 (* (cos la) (cos lo)))
+         (cy (cos *globe-yaw*)) (sy (sin *globe-yaw*))
+         (cp (cos *globe-pitch*)) (sp (sin *globe-pitch*))
+         (x1 (- (* x2 cy) (* z2 sy)))
+         (z1 (+ (* x2 sy) (* z2 cy)))
+         (dy (+ (* y2 cp) (* z1 sp)))
+         (dz (- (* z1 cp) (* y2 sp))))
+    (if (> dz 0.0)
+        (list (+ 100 (floor (* x1 *globe-r*)))
+              (+ 118 (floor (* dy *globe-r*)))
+              dz)
+        #f)))
+
+(define (draw-globe)
+  (gpu-clear 0.01 0.012 0.03)
+  ;; звёзды
+  (let ((i 0))
+    (while (< i 40)
+      (let ((x (mod (hash-int i 23) 320)) (y (mod (hash-int i 47) 240)))
+        (gpu-fill-rect x y 1 1 0.5 0.55 0.7))
+      (set! i (+ i 1))))
+  (globe-draw *map-tex* 100 118 *globe-r* *globe-yaw* *globe-pitch*)
+  ;; страны: точки в их центрах
+  (each-country
+   (lambda (c)
+     (let ((p (globe-project (table-get c "lon" 0.0) (table-get c "lat" 0.0))))
+       (if p
+           (begin
+             (gpu-fill-rect (car p) (cadr p) 2 2 1.0 0.85 0.35)
+             (if (= (table-get c "i" 0) *sel*)
+                 (begin (gpu-fill-rect (- (car p) 1) (- (cadr p) 1) 4 4 0.4 1.0 0.5)
+                        (draw-text (id-upper c) (+ (car p) 4) (cadr p) 1 (list 1.0 1.0 0.7)))))))))
+  (for-each (lambda (u)
+              (let ((p (globe-project (nth u 6) (nth u 7))))
+                (if p
+                    (begin (gpu-fill-rect (car p) (cadr p) 3 3 1.0 0.25 0.2)
+                           (gpu-fill-rect (car p) (cadr p) 1 1 1.0 0.9 0.6)))))
+            *ufos*)
+  (for-each (lambda (st)
+              (let ((p (globe-project (nth st 3) (nth st 4))))
+                (if p (gpu-fill-rect (car p) (cadr p) 2 2 1.0 0.7 0.2))))
+            *sites*)
+  (draw-text "ГЛОБУС" 5 5 1 (list 0.6 0.9 1.0))
+  (draw-text "A/D ВРАЩАТЬ  W/S НАКЛОН  V КАРТА" 5 226 1 (list 0.55 0.62 0.72)))
+
+(define (globe-step!)
+  (if (key-down? "a") (set! *globe-yaw* (- *globe-yaw* 0.04)))
+  (if (key-down? "d") (set! *globe-yaw* (+ *globe-yaw* 0.04)))
+  (if (key-down? "w") (set! *globe-pitch* (min 1.2 (+ *globe-pitch* 0.03))))
+  (if (key-down? "s") (set! *globe-pitch* (max -1.2 (- *globe-pitch* 0.03))))
+  (if (key-pressed? "v") (set! *globe-mode* (not *globe-mode*)))
+  *globe-yaw*)
+
 (define (draw-menu)
-  (gpu-clear 0.015 0.02 0.04)
-  ;; фон: звёздное поле (детерминированное) + полоса
+  (gpu-clear 0.01 0.014 0.03)
+  ;; звёзды
   (let ((i 0))
     (while (< i 90)
       (let ((x (mod (hash-int i 17) 320))
             (y (mod (hash-int i 71) 240))
-            (b (+ 0.25 (* 0.006 (mod (hash-int i 13) 90)))))
+            (b (+ 0.22 (* 0.006 (mod (hash-int i 13) 90)))))
         (gpu-fill-rect x y 1 1 b b (+ 0.05 b)))
       (set! i (+ i 1))))
-  (gpu-fill-rect 0 26 320 1 0.25 0.55 0.75)
-  (gpu-fill-rect 0 27 320 1 0.10 0.20 0.30)
-  (draw-text "X-COM" 12 10 3 (list 0.55 0.95 1.0))
-  (draw-text "RLISP EDITION" 96 14 1 (list 0.75 0.85 0.95))
-  (draw-text "ЖИВОЙ МИР, ДИПЛОМАТИЯ, ШПИОНАЖ" 12 34 1 (list 0.70 0.80 0.60))
+  ;; заголовок
+  (ui-fill 0 0 320 34 *ui-dark*)
+  (ui-fill 0 34 320 1 *ui-amber*)
+  (draw-text "X-COM" 12 8 3 *ui-amber*)
+  (draw-text "RLISP EDITION" 96 12 1 *ui-cyan*)
+  (draw-text "ЖИВОЙ МИР, ДИПЛОМАТИЯ, ШПИОНАЖ" 12 24 1 *ui-dim*)
+  ;; панель меню
+  (ui-panel 24 48 272 96)
   (let ((j 0))
     (for-each (lambda (txt)
-                (let ((y (+ 70 (* j 20))))
-                  (if (= j *menu-sel*)
-                      (begin
-                        (gpu-fill-rect 40 (- y 3) 240 14 0.10 0.22 0.30)
-                        (gpu-fill-rect 40 (- y 3) 2 14 0.55 0.90 1.0)))
-                  (draw-text txt 54 y 1 (if (= j *menu-sel*)
-                                            (list 1.0 1.0 0.85) (list 0.75 0.80 0.85)))
+                (let ((y (+ 56 (* j 22))))
+                  (ui-button 34 y 252 16 txt (= j *menu-sel*))
                   (set! j (+ j 1))))
               (menu-items)))
-  (gpu-fill-rect 0 176 320 1 0.16 0.28 0.40)
-  (draw-text (string-append "ГРАФИКА: " (battle-art-name)) 12 184 1 (list 0.65 0.85 0.70))
-  (draw-text "ВЕРСИЯ 021 OPENXCOM PORT" 12 194 1 (list 0.55 0.60 0.70))
-  (draw-text "МЫШЬ ИЛИ СТРЕЛКИ, ПРОБЕЛ - ВЫБОР" 12 210 1 (list 0.50 0.58 0.68))
-  (draw-text "ДАННЫЕ: OPENXCOM .RUL" 12 220 1 (list 0.45 0.52 0.62)))
+  ;; нижняя панель: графика и версия
+  (ui-panel 24 152 272 46)
+  (ui-kv 34 160 "ГРАФИКА:" (battle-art-name) *ui-green*)
+  (ui-kv 34 172 "ДАННЫЕ:" "OPENXCOM .RUL" *ui-text*)
+  (ui-kv 34 184 "МУЗЫКА:" (if *music-on* "ВКЛ" "ВЫКЛ") *ui-amber*)
+  (ui-footer "МЫШЬ ИЛИ W/S, ПРОБЕЛ - ВЫБОР")
+  (ui-fill 0 226 320 1 *ui-amber*))
 
 (define (draw-toast)
-  (if (and (eq? *screen* 'geo) (< *frame* *toast-until*))
+  (if (and (eq? *screen* 'geo) (not *globe-mode*) (< *frame* *toast-until*))
       (begin
         (gpu-fill-rect-a 4 132 312 12 0.0 0.0 0.0 0.65)
         (gpu-fill-rect 4 132 3 12 0.95 0.75 0.25)
@@ -1055,8 +1160,33 @@
 
 ;; ─────────────────────────── экран боя ───────────────────────────
 
-(define (b-screen-x gx) (+ 8 (* gx 16)))
-(define (b-screen-y gy) (+ 24 (* gy 16)))
+(define (b-screen-x gx gy) (+ *b-cam-x* (* (- gx gy) 12)))
+(define (b-screen-y gx gy) (+ *b-cam-y* (* (+ gx gy) 6)))
+
+(define (b-cam-center! gx gy)
+  (set! *b-cam-x* (- 100 (* (- gx gy) 12)))
+  (set! *b-cam-y* (- 118 (* (+ gx gy) 6))))
+
+(define (b-screen->tile mx my)
+  ;; обратная изометрия: экран → клетка (dx/12 + dy/6)/2, (dy/6 - dx/12)/2
+  (let* ((dx (- mx *b-cam-x*))
+         (dy (- my *b-cam-y*))
+         (a (/ dx 12.0))
+         (b (/ dy 6.0)))
+    (list (floor (/ (+ a b) 2.0)) (floor (/ (- b a) 2.0)))))
+
+(define (b-camera-follow!)
+  ;; камера держит выбранного бойца в центре игровой области
+  (let ((sel (nth *b-units* *b-sel*)))
+    (if sel (b-cam-center! (table-get sel "x" 0) (table-get sel "y" 0)) #f)))
+
+(define (b-palette)
+  (let ((f (biome-color 0 0)) (w (biome-color 1 1))
+        (c (biome-color 2 2)) (a (list 0.14 0.26 0.40)))
+    (list (nth f 0) (nth f 1) (nth f 2)
+          (nth w 0) (nth w 1) (nth w 2)
+          (nth c 0) (nth c 1) (nth c 2)
+          (nth a 0) (nth a 1) (nth a 2))))
 
 (define (draw-b-smoke)
   (for-each (lambda (c)
@@ -1073,22 +1203,21 @@
   (gpu-fill-rect 0 0 320 14 0.06 0.05 0.05)
   (gpu-fill-rect 0 14 320 1 0.55 0.25 0.25)
   (draw-text "ТАКТИЧЕСКИЙ БОЙ" 4 4 1 (list 1.0 0.75 0.65))
-  (draw-text (string-append "ХОД: " (if (eq? *b-turn* 'xcom) "X-COM" "ПРИШЕЛЬЦЫ"))
-             170 4 1 (list 0.95 0.85 0.55))
-  ;; плитка
-  (let ((y 0))
-    (while (< y *b-h*)
-      (let ((x 0))
-        (while (< x *b-w*)
-          (let ((t (b-tile x y))
-                (px (b-screen-x x)) (py (b-screen-y y)))
-            (cond
-             ((= t 0) (gpu-fill-rect px py 15 15 0.10 0.12 0.15))
-             ((= t 1) (gpu-fill-rect px py 15 15 0.32 0.34 0.38))
-             (else (gpu-fill-rect px py 15 15 0.35 0.26 0.16)))
-            (gpu-fill-rect px py 15 1 0.18 0.20 0.24))
-          (set! x (+ x 1)))
-        (set! y (+ y 1)))))
+  (draw-text (string-append (biome-name *b-biome*) " · "
+                            (if (eq? *b-turn* 'xcom) "X-COM" "ПРИШЕЛЬЦЫ"))
+             150 4 1 (list 0.95 0.85 0.55))
+  ;; карта: изометрические ромбы, отсечение и растеризация — в Rust
+  (tilemap-draw *b-buf* *b-w* *b-h* *b-cam-x* *b-cam-y* (if (null? *b-pal*) (b-palette) *b-pal*))
+  ;; пропсы биома: деревья/камни/машины
+  (for-each (lambda (pr)
+              (let ((px (b-screen-x (car pr) (cadr pr)))
+                    (py (b-screen-y (car pr) (cadr pr)))
+                    (kind (nth pr 2)))
+                (cond ((= kind 0) (gpu-fill-rect (+ px 5) (+ py 3) 6 10 0.14 0.34 0.16))
+                      ((= kind 1) (gpu-fill-rect (+ px 4) (+ py 6) 9 7 0.44 0.42 0.40))
+                      ((= kind 2) (gpu-fill-rect (+ px 3) (+ py 5) 11 8 0.55 0.50 0.18))
+                      (else (gpu-fill-rect (+ px 6) (+ py 4) 5 9 0.30 0.30 0.34)))))
+            *b-props*)
   ;; дым поверх плиток, под юнитами
   (draw-b-smoke)
   ;; юниты спрайтами (CC0, 32x32 → 16x16)
@@ -1096,8 +1225,8 @@
     (for-each
      (lambda (u)
        (if (table-get u "alive" #f)
-           (let ((px (b-screen-x (table-get u "x" 0)))
-                 (py (b-screen-y (table-get u "y" 0)))
+           (let ((px (- (b-screen-x (table-get u "x" 0) (table-get u "y" 0)) 8))
+                 (py (- (b-screen-y (table-get u "x" 0) (table-get u "y" 0)) 14))
                  (tex (table-get *b-tex* (table-get u "frame" 0) #f))
                  (alien (eq? (table-get u "side" 'x) 'alien)))
              (if tex
@@ -1381,6 +1510,7 @@
    ((eq? *screen* 'base) (draw-base))
    ((eq? *screen* 'agencies) (draw-agencies))
    ((eq? *screen* 'research) (draw-research))
+   ((and (eq? *screen* 'geo) *globe-mode*) (draw-globe))
    (else
     (gpu-clear 0.02 0.03 0.06)
     (draw-map)

@@ -11,6 +11,8 @@
 
 pub mod xcom_assets;
 mod xcom_lisp;
+pub mod tilemap;
+mod tile_lisp;
 mod core;
 mod lisp;
 mod types;

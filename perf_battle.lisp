@@ -1,0 +1,7 @@
+(load "geoscape.lisp")
+(battle-load-art!)
+(set! *b-biome-hint* "URBAN")
+(battle-new 31)
+(set! *screen* 'battle)
+(b-cam-center! 25 25)
+(define (update dt) (set! *b-cam-x* (+ *b-cam-x* 1)))

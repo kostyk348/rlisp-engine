@@ -9,8 +9,8 @@
 ;; ход — шаг на клетку, нет свободного прицеливания (только «огонь по цели»).
 ;; Всё остальное — как в оригинале: TU тратятся, LOS проверяется, ход по очереди.
 
-(define *b-w* 12)
-(define *b-h* 12)
+(define *b-w* 50)     ;; как в оригинале: карта боя 50×50
+(define *b-h* 50)
 (define *b-tiles* (make-table))
 (define *b-units* '())
 (define *b-sel* 0)
@@ -22,10 +22,21 @@
 
 (define (b-idx x y) (+ (* y *b-w*) x))
 (define (b-tile x y) (table-get *b-tiles* (b-idx x y) 0))
-(define (b-wall? x y) (>= (b-tile x y) 1))
+(define *b-buf* #f)        ;; f32vec кодов тайлов для tilemap-draw
+(define *b-cam-x* 0)
+(define *b-pal* '())
+(define *b-cam-y* 0)
 
-;; ——— текстуры юнитов (нарезанные CC0-спрайты) ———
-;; battle-load-art! живёт в xcom_art.lisp (PCK/TAB → CC0-фолбэк)
+(define (b-map->buf!)
+  ;; f32-вектор кодов тайлов: нативный рендер читает его без конвертации
+  (let ((n (* *b-w* *b-h*)))
+    (if (or (not *b-buf*) (< (f32vec-length *b-buf*) n))
+        (set! *b-buf* (make-f32vec n 0.0)))
+    (let ((i 0))
+      (while (< i n)
+        (f32vec-set! *b-buf* i (+ 0.0 (table-get *b-tiles* i 0)))
+        (set! i (+ i 1)))))
+  *b-buf*)
 
 (define (b-unit-new side x y frame hp tu name)
   (let ((u (make-table)))
@@ -52,22 +63,13 @@
   (set! *b-over* #f)
   (set! *b-log* "ОПЕРАЦИЯ НАЧАТА")
   (set! *b-smoke* '())
-  ;; стены по периметру + случайные укрытия внутри (не на стартовых линиях)
-  (let ((x 0) (y 0))
-    (while (< y *b-h*)
-      (set! x 0)
-      (while (< x *b-w*)
-        (let ((edge (or (= x 0) (= y 0) (= x (- *b-w* 1)) (= y (- *b-h* 1))))
-              (mid (and (> x 2) (< x (- *b-w* 3))))
-              (blk (< (mod (hash-int x y seed) 100) 18)))
-          (table-set! *b-tiles* (b-idx x y) (if edge 1 (if (and mid blk) 2 0))))
-        (set! x (+ x 1)))
-      (set! y (+ y 1))))
+  ;; карта по биому: генератор terrain.lisp (стены, вода, дороги, пропсы)
+  (map-gen! *b-biome-hint* seed)
   ;; отряд: бойцы из ростера (характеристики из soldiers.rul), пришельцы справа
   (let ((squad (roster-ready)) (i 0))
     (for-each
      (lambda (sol)
-       (let ((u (b-unit-new 'xcom 1 (+ 3 (* i 2)) i
+       (let ((u (b-unit-new 'xcom 4 (+ 18 (* i 3)) i
                             (table-get sol "health" 25)
                             (table-get sol "tu" 50)
                             (table-get sol "name" "БОЕЦ"))))
@@ -99,7 +101,7 @@
      (lambda (f)
        (let* ((leader (and (= i 0) (> (length frames) 1)))
               (hp (if leader 45 30))
-              (a (b-unit-new 'alien (- *b-w* 2) (+ 3 (* i 2)) f hp 54
+              (a (b-unit-new 'alien (- *b-w* 6) (+ 18 (* i 3)) f hp 54
                              (if leader "КОМАНДИР"
                                  (string-append "СЕКТОИД-" (number->string (+ i 1)))))))
          (table-set! a "leader" leader)
@@ -137,6 +139,25 @@
               *b-units*)
     n))
 
+(define (b-depth u) (+ (table-get u "x" 0) (table-get u "y" 0)))
+
+(define (sort-by-depth units)
+  ;; сортировка по глубине (x+y): дальние рисуются первыми
+  (let ((out '()))
+    (for-each (lambda (u)
+                (let ((pos out) (placed #f))
+                  ;; вставляем перед первым элементом с большей глубиной
+                  (let ((acc '()))
+                    (for-each (lambda (v)
+                                (if (and (not placed) (> (b-depth v) (b-depth u)))
+                                    (begin (set! acc (cons u acc)) (set! placed #t)))
+                                (set! acc (cons v acc)))
+                              out)
+                    (set! out (reverse acc)))
+                  (if (not placed) (set! out (append out (list u))) #f)))
+              units)
+    out))
+
 (define (b-alive-units)
   (filter (lambda (u) (table-get u "alive" #f)) *b-units*))
 
@@ -155,6 +176,7 @@
 ;; ——— дым ———
 (define *b-smoke* '())
 (define *b-bg* 0)
+(define *b-biome-hint* "FOREST")
 (define *art-source* "cc0")
 
 (define (b-smoke? x y)

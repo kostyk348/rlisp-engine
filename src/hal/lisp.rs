@@ -453,6 +453,7 @@ pub fn register_hal(env: Gc, hal: &Rc<RefCell<Hal>>, root: PathBuf) {
         Ok(Value::Int(id))
     });
     super::xcom_lisp::register(env, hal, root.clone());
+    super::tile_lisp::register(env, hal);
 
     // texture-load-png: PNG-байты (f32-вектор 0..255, например из
     // base64-decode) → декодер движка (png.rs) → текстура в реестре.
