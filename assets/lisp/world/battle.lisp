@@ -64,7 +64,7 @@
   (set! *b-log* "ОПЕРАЦИЯ НАЧАТА")
   (set! *b-smoke* '())
   ;; карта по биому: генератор terrain.lisp (стены, вода, дороги, пропсы)
-  (map-gen! *b-biome-hint* seed)
+  (map-gen! *b-biome-hint* seed *b-ufo-hint*)
   ;; отряд: бойцы из ростера (характеристики из soldiers.rul), пришельцы справа
   (let ((squad (roster-ready)) (i 0))
     (for-each
@@ -101,7 +101,13 @@
      (lambda (f)
        (let* ((leader (and (= i 0) (> (length frames) 1)))
               (hp (if leader 45 30))
-              (a (b-unit-new 'alien (- *b-w* 6) (+ 18 (* i 3)) f hp 54
+              (ax (if (string=? *b-ufo-hint* "")
+                      (- *b-w* 6)
+                      (+ (floor (/ *b-w* 2)) -3 (mod (* i 5) 7))))
+              (ay (if (string=? *b-ufo-hint* "")
+                      (+ 18 (* i 3))
+                      (+ (floor (/ *b-h* 2)) -3 (mod (* i 4) 6))))
+              (a (b-unit-new 'alien ax ay f hp 54
                              (if leader "КОМАНДИР"
                                  (string-append "СЕКТОИД-" (number->string (+ i 1)))))))
          (table-set! a "leader" leader)
@@ -177,6 +183,7 @@
 (define *b-smoke* '())
 (define *b-bg* 0)
 (define *b-biome-hint* "FOREST")
+(define *b-ufo-hint* "")
 (define *art-source* "cc0")
 
 (define (b-smoke? x y)

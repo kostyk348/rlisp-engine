@@ -48,7 +48,7 @@ pub fn draw_iso_map(
     tiles: &[u8],
     w: i32,
     h: i32,
-    style: &[TileStyle; 4],
+    style: &[TileStyle],
     cam_x: i32,
     cam_y: i32,
     fb: &mut [u8],
@@ -64,7 +64,7 @@ pub fn draw_iso_map(
         for tx in 0..w {
             let idx = (ty * w + tx) as usize;
             let code = *tiles.get(idx).unwrap_or(&0) as usize;
-            let code = code.min(3);
+            let code = code.min(style.len().saturating_sub(1));
             // изометрия: экран = ((tx - ty) * tw/2, (tx + ty) * th/2)
             let sx = (tx - ty) * (tw / 2) + cam_x;
             let sy = (tx + ty) * (th / 2) + cam_y;
@@ -77,7 +77,7 @@ pub fn draw_iso_map(
                 hline(fb, fb_w, fb_h, x0, x1, y, st.top, 1.0);
             }
             // боковая грань для стен: два пикселя вниз под ромбом
-            if code == 1 || code == 2 {
+            if code == 1 || code == 2 || code == 4 {
                 for (x0, x1, y) in diamond_rows(sx, sy + 4, tw, th) {
                     hline(fb, fb_w, fb_h, x0, x1, y + th / 2, st.side, 1.0);
                 }

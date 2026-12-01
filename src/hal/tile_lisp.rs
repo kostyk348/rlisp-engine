@@ -74,15 +74,16 @@ pub fn register(env: crate::interp::Gc, hal: &Rc<RefCell<Hal>>) {
         let cam_x = int_val(&args[3])? as i32;
         let cam_y = int_val(&args[4])? as i32;
         let pal = f32_list(&args[5])?;
-        if pal.len() < 12 {
-            return Err(format!("tilemap-draw: палитра {} значений, нужно 12", pal.len()));
+        if pal.len() < 12 || pal.len() % 3 != 0 {
+            return Err(format!(
+                "tilemap-draw: палитра {} значений, нужно кратно 3 (минимум 12)",
+                pal.len()
+            ));
         }
-        let style = [
-            TileStyle::new(pal[0], pal[1], pal[2]),
-            TileStyle::new(pal[3], pal[4], pal[5]),
-            TileStyle::new(pal[6], pal[7], pal[8]),
-            TileStyle::new(pal[9], pal[10], pal[11]),
-        ];
+        let mut style = Vec::with_capacity(pal.len() / 3);
+        for c in pal.chunks(3) {
+            style.push(TileStyle::new(c[0], c[1], c[2]));
+        }
         let mut codes = Vec::with_capacity((w * hh) as usize);
         for i in 0..(w * hh) as usize {
             codes.push(*tiles.get(i).unwrap_or(&0.0) as u8);

@@ -185,7 +185,80 @@
   (fill-rect! 20 14 1 10 0)
   (cluster! 40 8 2 2 seed))
 
-(define (map-gen! biome-id seed)
+
+;; ——— КОРАБЛИ ПРИШЕЛЬЦЕВ: интерьеры по типу НЛО ———
+;; Размеры корпуса в клетках (ширина высота) — от разведчика к линкору.
+(define *ufo-hulls*
+  (list (list "small_scout" 9 9) (list "medium_scout" 13 11)
+        (list "large_scout" 17 13) (list "abductor" 19 15)
+        (list "harvester" 21 15) (list "supply_ship" 21 21)
+        (list "terror_ship" 21 21) (list "battleship" 25 25)))
+
+(define (ufo-hull id)
+  (let ((out #f))
+    (for-each (lambda (u) (if (and (not out) (string=? (nth u 0) id)) (set! out u))) *ufo-hulls*)
+    (if out out (list id 13 11))))
+
+(define (gen-ufo! ufo-id cx cy seed)
+  ;; корпус: овальный контур стен + внутренние переборки с дверями
+  (let* ((hull (ufo-hull ufo-id))
+         (w (nth hull 1))
+         (h (nth hull 2))
+         (x0 (- cx (floor (/ w 2))))
+         (y0 (- cy (floor (/ h 2))))
+         (rx (/ w 2.0))
+         (ry (/ h 2.0))
+         (x x0))
+    ;; контур: эллипс
+    (while (< x (+ x0 w))
+      (let ((y y0))
+        (while (< y (+ y0 h))
+          (let* ((dx (/ (- (+ x 0.5) cx) rx))
+                 (dy (/ (- (+ y 0.5) cy) ry))
+                 (d (+ (* dx dx) (* dy dy))))
+            (if (and (<= d 1.0) (> d 0.72))
+                (fill-rect! x y 1 1 4))        ;; обшивка (металл)
+            (if (<= d 0.72)
+                (fill-rect! x y 1 1 5)))       ;; пол корабля
+          (set! y (+ y 1))))
+      (set! x (+ x 1)))
+    ;; нос и корма: утолщение
+    (fill-rect! (- cx 3) (- y0 1) 7 2 4)
+    (fill-rect! (- cx 3) (+ y0 h -1) 7 2 4)
+    ;; переборки: две поперечные стены с дверями
+    (fill-rect! (+ x0 3) (+ y0 3) 1 (- h 6) 4)
+    (fill-rect! (- (+ x0 w) 4) (+ y0 3) 1 (- h 6) 4)
+    (fill-rect! (+ x0 3) (+ cy -1) 1 3 5)
+    (fill-rect! (- (+ x0 w) 4) (+ cy -1) 1 3 5)
+    ;; мостик (верх) и двигатели (низ) — укрытия
+    (fill-rect! (- cx 3) (+ y0 3) 6 3 2)
+    (fill-rect! (- cx 4) (+ y0 h -6) 8 3 2)
+    (list w h x0 y0)))
+
+(define (gen-xbase-rooms! seed)
+  ;; база X-COM: комнаты по сетке, соединённые коридорами шириной 2
+  ;; (ангар, жилой блок, лаборатория, мастерская, склад, подъёмник)
+  (let ((rooms (list (list 4 4 10 8 "Ангар") (list 22 4 8 7 "Лаборатория")
+                     (list 36 4 9 7 "Мастерская") (list 4 22 8 7 "Жилой блок")
+                     (list 18 22 8 7 "Столовая") (list 32 22 10 8 "Склад"))))
+    (for-each (lambda (r)
+                (let ((x (nth r 0)) (y (nth r 1)) (w (nth r 2)) (h (nth r 3)))
+                  (rect-outline! x y w h 4)
+                  (fill-rect! (+ x 1) (+ y 1) (- w 2) (- h 2) 5)
+                  (door! x y w h (if (< y 15) 1 0))
+                  ;; внутреннее оборудование комнаты
+                  (fill-rect! (+ x 2) (+ y 2) 2 2 2)
+                  (fill-rect! (+ x w -4) (+ y h -4) 2 2 2)))
+              rooms))
+  ;; коридоры
+  (fill-rect! 14 7 8 2 0)
+  (fill-rect! 30 7 6 2 0)
+  (fill-rect! 14 25 4 2 0)
+  (fill-rect! 26 25 6 2 0)
+  (fill-rect! 40 11 2 11 0)
+  (fill-rect! 8 18 2 4 0))
+
+(define (map-gen! biome-id seed ufo-id)
   (set! *b-biome* biome-id)
   (set! *b-props* '())
   (set! *b-tiles* (make-table))
@@ -198,9 +271,14 @@
         ((string=? biome-id "POLAR") (gen-polar! seed))
         ((string=? biome-id "DESERT") (gen-desert! seed))
         ((string=? biome-id "ALIENBASE") (gen-alienbase! seed))
-        ((string=? biome-id "XBASE") (gen-xbase! seed))
+        ((string=? biome-id "XBASE") (gen-xbase-rooms! seed))
         ((string=? biome-id "MARS") (gen-desert! seed))
         (else (gen-forest! seed)))
+  ;; корабль пришельцев поверх ландшафта (крушение/посадка)
+  (if (and ufo-id (not (string=? ufo-id ""))
+           (not (string=? biome-id "XBASE"))
+           (not (string=? biome-id "ALIENBASE")))
+      (gen-ufo! ufo-id (floor (/ *b-w* 2)) (floor (/ *b-h* 2)) seed))
   ;; зоны высадки: левая и правая колонки чисты
   (let ((y 1))
     (while (< y (- *b-h* 1))

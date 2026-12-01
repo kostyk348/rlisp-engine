@@ -148,6 +148,7 @@
   (set! *b-defense* #t)
   (set! *b-site* #f)
   (set! *b-biome-hint* "XBASE")
+  (set! *b-ufo-hint* "")
   (battle-load-art!)
   (battle-new 77)
   (set! *screen* 'battle)
@@ -187,6 +188,7 @@
 (define (launch-site! st)
   (set! *b-site* st)
   (set! *b-biome-hint* (biome-for-site st))
+  (set! *b-ufo-hint* (nth st 1))
   (battle-load-art!)
   (battle-new (site-aliens st))
   (set! *screen* 'battle)
@@ -1048,9 +1050,7 @@
 
 (define (draw-agencies)
   (gpu-clear 0.03 0.04 0.07)
-  (gpu-fill-rect 0 0 320 14 0.05 0.08 0.13)
-  (gpu-fill-rect 0 14 320 1 0.20 0.55 0.75)
-  (draw-text "СОВЕТ: ПАРАЛЛЕЛЬНЫЕ ОРГАНИЗАЦИИ" 4 4 1 (list 0.55 0.92 1.0))
+  (ui-header "СОВЕТ: ОРГАНИЗАЦИИ" "")
   (draw-text (string-append "ПУЛ " (number->string (floor (agencies-live-pool))) "K/МЕС")
              210 4 1 (list 0.75 0.85 0.70))
   (draw-text "АГЕНТСТВО   ОЧКИ  ДОЛЯ  КАЗНА  ПЕРЕХВАТЫ" 4 20 1 (list 0.70 0.75 0.60))
@@ -1093,9 +1093,7 @@
 
 (define (draw-base)
   (gpu-clear 0.03 0.04 0.07)
-  (gpu-fill-rect 0 0 320 14 0.05 0.08 0.13)
-  (gpu-fill-rect 0 14 320 1 0.20 0.55 0.75)
-  (draw-text "БАЗА X-COM" 4 4 1 (list 0.55 0.92 1.0))
+  (ui-header "БАЗА X-COM" "")
   (draw-text (string-append "КАЗНА " (number->string (floor (table-get *xcom* "treasury" 0.0))) "K"
                             "  СОДЕРЖ " (number->string (floor (base-upkeep-k))) "K/МЕС")
              150 4 1 (list 0.80 0.85 0.65))
@@ -1155,7 +1153,7 @@
   (draw-text (string-append "ПОСТРОЕНО " (number->string (base-cells-built))
                             "  В СТРОЙКЕ " (number->string (base-building-count)))
              8 160 1 (list 0.70 0.82 0.78))
-  (draw-text "МЫШЬ: КЛЕТКА / ПОСТРОЙКА / КНОПКИ   X СНЕСТИ   B КАРТА" 8 214 1 (list 0.55 0.65 0.80)))
+  (ui-footer "МЫШЬ ИЛИ КЛАВИШИ; ESC - НАЗАД"))
 
 
 ;; ─────────────────────────── экран боя ───────────────────────────
@@ -1186,7 +1184,9 @@
     (list (nth f 0) (nth f 1) (nth f 2)
           (nth w 0) (nth w 1) (nth w 2)
           (nth c 0) (nth c 1) (nth c 2)
-          (nth a 0) (nth a 1) (nth a 2))))
+          (nth a 0) (nth a 1) (nth a 2)
+          0.62 0.64 0.68      ;; код 4: металл обшивки/стен базы
+          0.34 0.36 0.42)))   ;; код 5: пол корабля/базы
 
 (define (draw-b-smoke)
   (for-each (lambda (c)
@@ -1206,6 +1206,8 @@
   (draw-text (string-append (biome-name *b-biome*) " · "
                             (if (eq? *b-turn* 'xcom) "X-COM" "ПРИШЕЛЬЦЫ"))
              150 4 1 (list 0.95 0.85 0.55))
+  ;; подложка под карту: ромбы не покрывают углы, фон не должен просвечивать
+  (gpu-fill-rect 0 16 202 194 0.02 0.03 0.05)
   ;; карта: изометрические ромбы, отсечение и растеризация — в Rust
   (tilemap-draw *b-buf* *b-w* *b-h* *b-cam-x* *b-cam-y* (if (null? *b-pal*) (b-palette) *b-pal*))
   ;; пропсы биома: деревья/камни/машины
@@ -1298,9 +1300,7 @@
 
 (define (draw-stores)
   (gpu-clear 0.03 0.04 0.07)
-  (gpu-fill-rect 0 0 320 14 0.05 0.08 0.06)
-  (gpu-fill-rect 0 14 320 1 0.30 0.70 0.45)
-  (draw-text "СКЛАД И ПЛЕННЫЕ" 4 4 1 (list 0.80 0.95 0.75))
+  (ui-header "СКЛАД И ПЛЕННЫЕ" "")
   (draw-text (string-append "КАЗНА " (number->string (floor (table-get *xcom* "treasury" 0.0))) "K")
              210 4 1 (list 0.85 0.85 0.70))
   ;; пленные + допрос
@@ -1334,9 +1334,7 @@
 
 (define (draw-manuf)
   (gpu-clear 0.03 0.04 0.07)
-  (gpu-fill-rect 0 0 320 14 0.05 0.08 0.13)
-  (gpu-fill-rect 0 14 320 1 0.20 0.55 0.75)
-  (draw-text "ПРОИЗВОДСТВО" 4 4 1 (list 0.95 0.85 0.55))
+  (ui-header "ПРОИЗВОДСТВО" "")
   (draw-text (string-append "КАЗНА " (number->string (floor (table-get *xcom* "treasury" 0.0))) "K"
                             "  ОЧЕРЕДЬ " (number->string (length *m-queue*)))
              170 4 1 (list 0.75 0.85 0.70))
@@ -1380,7 +1378,7 @@
   (gpu-fill-rect 208 184 108 14 0.10 0.20 0.16)
   (gpu-fill-rect 208 184 108 1 0.30 0.75 0.45)
   (draw-text "СТРОИТЬ 1" 220 188 1 (list 0.75 0.95 0.80))
-  (draw-text "МЫШЬ: ИЗДЕЛИЕ / КНОПКА   M КАРТА" 4 226 1 (list 0.55 0.62 0.75)))
+  (ui-footer "МЫШЬ ИЛИ КЛАВИШИ; ESC - НАЗАД"))
 
 ;; ─────────────────────────── UFOpaedia ───────────────────────────
 
@@ -1407,9 +1405,7 @@
 
 (define (draw-paedia)
   (gpu-clear 0.03 0.04 0.07)
-  (gpu-fill-rect 0 0 320 14 0.06 0.06 0.12)
-  (gpu-fill-rect 0 14 320 1 0.55 0.45 0.75)
-  (draw-text "UFOPAEDIA" 4 4 1 (list 0.85 0.80 1.0))
+  (ui-header "UFOPAEDIA" "")
   (let ((arts (upedia-known)))
     (draw-text (string-append "СТАТЕЙ " (number->string (length arts)))
                240 4 1 (list 0.75 0.75 0.85))
@@ -1433,7 +1429,7 @@
                       (set! k (+ k 1)))
                     lines))
         (draw-text "ПОКА НИЧЕГО НЕ ИЗУЧЕНО" 164 22 1 (list 0.85 0.60 0.50)))
-    (draw-text "МЫШЬ: СТАТЬЯ   U КАРТА" 4 226 1 (list 0.55 0.62 0.75))))
+    (ui-footer "МЫШЬ ИЛИ КЛАВИШИ; ESC - НАЗАД")))
 
 
 ;; ─────────────────────────── личный состав ───────────────────────────
@@ -1462,9 +1458,7 @@
 
 (define (draw-roster)
   (gpu-clear 0.03 0.04 0.07)
-  (gpu-fill-rect 0 0 320 14 0.08 0.06 0.05)
-  (gpu-fill-rect 0 14 320 1 0.70 0.55 0.30)
-  (draw-text "ЛИЧНЫЙ СОСТАВ" 4 4 1 (list 0.95 0.85 0.60))
+  (ui-header "ЛИЧНЫЙ СОСТАВ" "")
   (draw-text (string-append "СОЛДАТ " (number->string (length *roster*))
                             "  ЖАЛОВАНЬЕ " (number->string (floor (roster-salary!))) "K/МЕС")
              160 4 1 (list 0.80 0.85 0.70))
