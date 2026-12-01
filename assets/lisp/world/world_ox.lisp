@@ -984,6 +984,7 @@
   (craft-repair-step!)
   (dogfight-step!)
   (site-step!)
+  (roster-wound-step!)
   (w-xcom-research!)
   (if (= (mod *day* 30) 0) (w-month!))
   *day*)

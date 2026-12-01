@@ -448,6 +448,19 @@ def main():
         lines.append('   (list "%s" %d %d %d)' % c)
     lines.append("   ))")
 
+    # ── броня (armors.rul) ──
+    arm_rul = load_yaml_items(root / "bin/standard/xcom1/armors.rul")
+    armors = sorted((t, d.get("frontArmor", 0), d.get("sideArmor", 0),
+                     d.get("rearArmor", 0), d.get("underArmor", 0))
+                    for t, d in arm_rul.items())
+    lines.append("")
+    lines.append(";; броня: (id фронт бок тыл низ)")
+    lines.append("(define *ox-armors*")
+    lines.append("  (list")
+    for a in armors:
+        lines.append('   (list "%s" %d %d %d %d)' % a)
+    lines.append("   ))")
+
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
@@ -460,6 +473,7 @@ def main():
     print("производство:", len(manuf))
     print("статей UFOpaedia:", up_count)
     print("крафтов:", len(crafts), "| оружия крафтов:", len(cws), "| оружие солдат:", len(weapons))
+    print("броня:", len(armors))
     print("регион не определён у:", [s(c["type"]) for c in countries if s(c["type"]) not in region_of])
     print("записано:", out)
 

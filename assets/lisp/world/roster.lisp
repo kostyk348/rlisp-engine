@@ -61,6 +61,14 @@
     (table-set! sol "weapon" nxt)
     nxt))
 
+(define (armor-def id)
+  (let ((out #f))
+    (for-each (lambda (a) (if (and (not out) (string=? (nth a 0) id)) (set! out a))) *ox-armors*)
+    out))
+
+(define (armor-front id)
+  (let ((a (armor-def id))) (if a (nth a 1) 12)))
+
 (define (soldier-new name i)
   (let ((s (make-table)))
     (table-set! s "name" name)
@@ -72,6 +80,8 @@
     (table-set! s "kills" 0)
     (table-set! s "rank" "РОКИ")
     (table-set! s "weapon" "STR_RIFLE")
+    (table-set! s "armor" "STR_NONE_UC")
+    (table-set! s "wounded" 0)
     (table-set! s "alive" #t)
     s))
 
@@ -108,6 +118,18 @@
         ((>= missions 1) "РЯДОВОЙ")
         (else "РОКИ")))
 
+(define (roster-mark-wounded!)
+  ;; ранения: боец, потерявший больше трети HP, выбывает на 3–12 дней
+  (each-soldier
+   (lambda (s)
+     (if (and (table-get s "alive" #f) (table-get s "last-hp" #f))
+         (let* ((hp (table-get s "last-hp" 0))
+                (hmax (table-get s "health" 30))
+                (lost (- hmax hp)))
+           (if (> lost (floor (/ hmax 3)))
+               (table-set! s "wounded" (max 3 (min 12 (+ 3 (floor (/ lost 4)))))))))))
+  #t)
+
 (define (roster-after-battle! kills alive-count)
   ;; выжившие получают миссию и опыт: стрельба растёт от убийств,
   ;; здоровье — каждую третью миссию (кап 60)
@@ -129,9 +151,22 @@
     #t))
 
 (define (roster-ready)
-  ;; первые четыре живых бойца — в бой
+  ;; первые четыре живых и нераненых бойца — в бой
   (let ((out '()) (n 0))
     (each-soldier (lambda (s)
-                    (if (and (< n 4) (table-get s "alive" #f))
+                    (if (and (< n 4) (table-get s "alive" #f)
+                             (<= (table-get s "wounded" 0) 0))
                         (begin (set! out (cons s out)) (set! n (+ n 1))))))
     (reverse out)))
+
+(define (roster-wound-step!)
+  ;; лечение: дни уменьшаются каждый день мира
+  (each-soldier (lambda (s)
+                  (let ((w (table-get s "wounded" 0)))
+                    (if (> w 0) (table-set! s "wounded" (- w 1))))))
+  #t)
+
+(define (roster-wounded-count)
+  (let ((n 0))
+    (each-soldier (lambda (s) (if (> (table-get s "wounded" 0) 0) (set! n (+ n 1)))))
+    n))
