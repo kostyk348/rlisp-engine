@@ -27,6 +27,16 @@
 (define *b-pal* '())
 (define *b-cam-y* 0)
 
+(define (b-prop? x y)
+  ;; пропс биома (дерево/камень/машина) — тоже укрытие
+  (let ((found #f))
+    (for-each (lambda (pr) (if (and (= (car pr) x) (= (cadr pr) y)) (set! found #t))) *b-props*)
+    found))
+
+(define (b-wall? x y)
+  ;; стена, вода или пропс перекрывают движение и линию огня
+  (or (>= (b-tile x y) 1) (b-prop? x y)))
+
 (define (b-map->buf!)
   ;; f32-вектор кодов тайлов: нативный рендер читает его без конвертации
   (let ((n (* *b-w* *b-h*)))
@@ -372,25 +382,48 @@
               (b-alive-units))
     tgt))
 
+
+(define (b-passable? x y)
+  (and (>= x 1) (< x (- *b-w* 1)) (>= y 1) (< y (- *b-h* 1))
+       (not (b-wall? x y))))
+
+(define (b-step-toward ax ay tx ty)
+  ;; жадный шаг к цели: сначала уменьшаем большее расстояние, если клетка
+  ;; занята/стена — пробуем боковые варианты. Возвращает (x y) или #f.
+  (let* ((dx (- tx ax))
+         (dy (- ty ay))
+         (sx (if (> dx 0) 1 (if (< dx 0) -1 0)))
+         (sy (if (> dy 0) 1 (if (< dy 0) -1 0)))
+         (cands (list (list (+ ax sx) (+ ay sy))
+                      (list (+ ax sx) ay)
+                      (list ax (+ ay sy))
+                      (list (+ ax sx) (- ay sy))
+                      (list (- ax sx) (+ ay sy))
+                      (list (- ax sx) ay)
+                      (list ax (- ay sy))
+                      (list (- ax sx) (- ay sy))))
+         (out #f))
+    (for-each (lambda (c)
+                (if (and (not out) (b-passable? (car c) (cadr c))
+                         (not (b-unit-at (car c) (cadr c))))
+                    (set! out c)))
+              cands)
+    out))
+
 (define (b-ai-step-one a)
-  ;; пришелец с гранатой может бросить её по цели, если та рядом
-  ;; один расход TU: огонь при линии огня, иначе шаг к цели
+  ;; один расход TU: огонь при линии огня, иначе шаг по найденному пути
   (let ((tgt (b-ai-target a)))
     (if (not tgt) #f
         (if (and (b-los? (table-get a "x" 0) (table-get a "y" 0)
                          (table-get tgt "x" 0) (table-get tgt "y" 0))
                  (>= (table-get a "tu" 0) (table-get a "tu-cost" 25)))
             (begin (b-shoot! a tgt) #t)
-            (let* ((dx (- (table-get tgt "x" 0) (table-get a "x" 0)))
-                   (dy (- (table-get tgt "y" 0) (table-get a "y" 0)))
-                   (mx (if (> (abs dx) (abs dy)) (if (> dx 0) 1 -1) 0))
-                   (my (if (= mx 0) (if (> dy 0) 1 -1) 0))
-                   (nx (+ (table-get a "x" 0) mx))
-                   (ny (+ (table-get a "y" 0) my)))
-              (if (and (not (b-wall? nx ny)) (not (b-unit-at nx ny)))
+            (let ((step (b-step-toward (table-get a "x" 0) (table-get a "y" 0)
+                                    (table-get tgt "x" 0) (table-get tgt "y" 0))))
+              (if (and step (not (b-unit-at (car step) (cadr step))))
                   (begin
-                    (table-set! a "x" nx)
-                    (table-set! a "y" ny)
+                    (table-set! a "x" (car step))
+                    (table-set! a "y" (cadr step))
                     (table-set! a "tu" (- (table-get a "tu" 0) 4))
                     #t)
                   #f))))))
