@@ -27,6 +27,7 @@
 (load "assets/lisp/world/ox_data.lisp")
 (load "assets/lisp/world/base.lisp")
 (load "assets/lisp/world/battle.lisp")
+(load "assets/lisp/world/xcom_art.lisp")
 (load "assets/lisp/world/manuf.lisp")
 (load "assets/lisp/world/roster.lisp")
 (load "assets/lisp/world/persist.lisp")
@@ -328,8 +329,11 @@
 (define (u-score u) (nth u 5))
 
 (define (w-spawn!)
-  ;; 1–3 миссии в день; регион и миссия — по весам из .rul
-  (let ((n (randi 1 3)))
+  ;; 1–3 миссии в день (сложность сдвигает число и живучесть НЛО)
+  (let ((n (let ((d (table-get *xcom* "difficulty" 3)))
+             (cond ((<= d 1) (randi 1 2))
+                   ((<= d 3) (randi 1 3))
+                   (else (randi 2 4))))))
     (dotimes (k n)
       (let* ((region (pick-weighted (region-specs)))
              (mw (table-get region "missions" '()))
@@ -965,6 +969,34 @@
 (define *sys-n* 0)
 (define *sys-i* 0)
 
+(define (difficulty-mult)
+  ;; 1 → 0.7 (легко), 3 → 1.0, 5 → 1.6 (жестоко)
+  (let ((d (table-get *xcom* "difficulty" 3)))
+    (+ 0.7 (* 0.225 (- d 1)))))
+
+(define (country-pact! c)
+  ;; страна подписала пакт с пришельцами: денег не даёт, войска не помогают
+  (if (not (table-has? *treaties* (+ 900 (table-get c "i" 0))))
+      (begin
+        (table-set! *treaties* (+ 900 (table-get c "i" 0)) 'pact)
+        (table-set! c "funding" 0)
+        (table-set! c "pacted" #t)
+        (table-set! c "satisfaction" 0)
+        (log! (string-append (table-get c "name" "") " ЗАКЛЮЧИЛА ПАКТ С ПРИШЕЛЬЦАМИ"))
+        #t)
+      #f))
+
+(define (country-pact-step!)
+  ;; пакт — следствие высокой активности пришельцев и низкой удовлетворённости
+  (each-country
+   (lambda (c)
+     (if (and (not (table-get c "pacted" #f))
+              (>= (table-get c "alien" 0) 70)
+              (<= (table-get c "satisfaction" 2) 0)
+              (chance 0.04))
+         (country-pact! c))))
+  #t)
+
 (define (xcom-interrogate!)
   ;; допрос пленного: очки исследований, разведданные стране, шанс открыть тему
   (let ((n (table-get *xcom* "prisoners" 0)))
@@ -1009,6 +1041,8 @@
   (dogfight-step!)
   (site-step!)
   (roster-wound-step!)
+  (country-pact-step!)
+  (orders-step!)
   (w-xcom-research!)
   (if (= (mod *day* 30) 0) (w-month!))
   *day*)

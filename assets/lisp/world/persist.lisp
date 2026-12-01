@@ -16,7 +16,7 @@
   (list "funding" "satisfaction" "activityXcom" "activityAlien" "treasury" "gdp"
         "prod" "stock" "labs" "tech" "rp" "interceptors" "readiness" "radar"
         "stability" "alien" "spies" "intel" "proxy" "ufoSeen" "ufoShot"
-        "tradeVol" "coups"))
+        "tradeVol" "coups" "pacted"))
 
 (define (put-scalars dst src fields)
   (for-each (lambda (f) (table-set! dst f (table-get src f 0))) fields)

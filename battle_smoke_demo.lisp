@@ -1,0 +1,11 @@
+;; battle_smoke_demo.lisp — бой с дымом и гранатой
+(load "geoscape.lisp")
+(battle-load-art!)
+(battle-new 5)
+(set! *screen* 'battle)
+(define me (nth *b-units* 0))
+(table-set! me "tu" 60)
+(b-grenade! me 7 6)
+(table-set! (nth *b-units* 1) "tu" 60)
+(b-grenade! (nth *b-units* 1) 5 9)
+(define (update dt) #f)

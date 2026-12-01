@@ -25,7 +25,7 @@
 (define *accum* 0.0)
 (define *frame* 0)
 (define *last-input-frame* 0)
-(define *screen* 'geo)          ;; 'geo | research | agencies | base | battle | manuf | paedia | roster | stores
+(define *screen* 'menu)         ;; 'menu | geo | research | agencies | base | battle | manuf | paedia | roster | stores
 (define *rsel* 0)
 (define *rscroll* 0)
 (define *rfilter* 'avail)       ;; 'avail | 'all
@@ -186,6 +186,16 @@
   (set! *b-mode* 'shoot)
   (set-toast! "БОЙ НА ОБЪЕКТЕ"))
 
+(define (menu-click!)
+  (let ((mx (mouse-x)) (my (mouse-y)) (j 0) (hit -1))
+    (for-each (lambda (txt)
+                (let ((y (+ 70 (* j 20))))
+                  (if (and (>= mx 40) (< mx 280) (>= my (- y 4)) (< my (+ y 12)))
+                      (set! hit j)))
+                (set! j (+ j 1)))
+              (menu-items))
+    (if (>= hit 0) (menu-activate! hit) #f)))
+
 (define (handle-click!)
   (let ((mx (mouse-x)) (my (mouse-y)))
     (cond
@@ -200,11 +210,14 @@
               (let ((sol (nth *roster* j)))
                 (if sol (set-toast! (string-append "ОРУЖИЕ: " (weapon-short (soldier-cycle-weapon! sol)))))))))
        (else #f)))
-     ;; склад: кнопка допроса
+     ;; склад: допрос и заказ изделия
      ((eq? *screen* 'stores)
-      (if (in-rect? mx my 4 30 110 13)
-          (set-toast! (xcom-interrogate!))
-          #f))
+      (cond
+       ((in-rect? mx my 4 30 110 13) (set-toast! (xcom-interrogate!)))
+       ((and (>= mx 4) (< mx 196) (>= my 56) (< my 172))
+        (let ((j (clamp (floor (/ (- my 60) 8)) 0 (- (length *mids*) 1))))
+          (set-toast! (order-item! (nth *mids* j) 1))))
+       (else #f)))
      ;; производство: строка списка / кнопка СТРОИТЬ
      ((eq? *screen* 'manuf)
       (cond
@@ -304,7 +317,23 @@
                     (set-toast! (string-append "ВЫБРАНО: " (id-upper c)))))))))))
      (else #f))))
 
+(define (update-menu!)
+  (poll-input)
+  (if (mouse-clicked?) (menu-click!) #f)
+  (if (or (key-pressed? "s") (key-pressed? "down"))
+      (set! *menu-sel* (mod (+ *menu-sel* 1) 4)))
+  (if (or (key-pressed? "w") (key-pressed? "up"))
+      (set! *menu-sel* (mod (+ *menu-sel* 3) 4)))
+  (if (key-pressed? "space") (menu-activate! *menu-sel*))
+  (set! *frame* (+ *frame* 1))
+  #t)
+
 (define (update dt)
+  (if (eq? *screen* 'menu)
+      (update-menu!)
+      (update-game dt)))
+
+(define (update-game dt)
   ;; hot-reload пересобирает окружение и обнуляет мир: пересоздаём, иначе
   ;; мод на пустом списке стран = деление на ноль (кадр 435 в прогоне)
   (if (or (not (defined? '*countries*)) (= (length *countries*) 0))
@@ -338,6 +367,20 @@
         (set! *screen* (if (eq? *screen* 'manuf) 'geo 'manuf))
         (set! *last-input-frame* *frame*)
         (set-toast! (if (eq? *screen* 'manuf) "ПРОИЗВОДСТВО" "КАРТА МИРА"))))
+  (if (and (eq? *screen* 'battle) (key-pressed? "z"))
+      (let ((sel (nth *b-units* *b-sel*)))
+        (if sel
+            (let ((tgt #f))
+              (for-each (lambda (u)
+                          (if (and (not tgt) (table-get u "alive" #f)
+                                   (eq? (table-get u "side" 'x) 'alien)
+                                   (<= (abs (- (table-get u "x" 0) (table-get sel "x" 0))) 1)
+                                   (<= (abs (- (table-get u "y" 0) (table-get sel "y" 0))) 1))
+                              (set! tgt u)))
+                        *b-units*)
+              (if tgt (set-toast! (b-stun! sel tgt)) (set-toast! "РЯДОМ НЕТ ПРИШЕЛЬЦА"))))
+            #f)
+      #f)
   (if (and (eq? *screen* 'battle) (key-pressed? "x"))
       (begin (set! *b-mode* (if (eq? *b-mode* 'grenade) 'shoot 'grenade))
              (set-toast! (if (eq? *b-mode* 'grenade) "РЕЖИМ: ГРАНАТА" "РЕЖИМ: ОГОНЬ"))))
@@ -444,6 +487,20 @@
   (if (key-pressed? "i")
       (begin (set-toast! (string-append "ПЕРЕХВАТ: " (xcom! 'intercept)))
              (set! *last-input-frame* *frame*)))
+  (if (and (eq? *screen* 'battle) (key-pressed? "z"))
+      (let ((sel (nth *b-units* *b-sel*)))
+        (if sel
+            (let ((tgt #f))
+              (for-each (lambda (u)
+                          (if (and (not tgt) (table-get u "alive" #f)
+                                   (eq? (table-get u "side" 'x) 'alien)
+                                   (<= (abs (- (table-get u "x" 0) (table-get sel "x" 0))) 1)
+                                   (<= (abs (- (table-get u "y" 0) (table-get sel "y" 0))) 1))
+                              (set! tgt u)))
+                        *b-units*)
+              (if tgt (set-toast! (b-stun! sel tgt)) (set-toast! "РЯДОМ НЕТ ПРИШЕЛЬЦА"))))
+            #f)
+      #f)
   (if (and (eq? *screen* 'battle) (key-pressed? "x"))
       (begin (set! *b-mode* (if (eq? *b-mode* 'grenade) 'shoot 'grenade))
              (set-toast! (if (eq? *b-mode* 'grenade) "РЕЖИМ: ГРАНАТА" "РЕЖИМ: ОГОНЬ"))))
@@ -463,6 +520,20 @@
   (if (key-pressed? "f")
       (begin (set-toast! (string-append "ФРАКЦИЯ: " (xcom! 'fund-faction (table-get (country-selected) "id" "usa") 50.0)))
              (set! *last-input-frame* *frame*)))
+  (if (and (eq? *screen* 'battle) (key-pressed? "z"))
+      (let ((sel (nth *b-units* *b-sel*)))
+        (if sel
+            (let ((tgt #f))
+              (for-each (lambda (u)
+                          (if (and (not tgt) (table-get u "alive" #f)
+                                   (eq? (table-get u "side" 'x) 'alien)
+                                   (<= (abs (- (table-get u "x" 0) (table-get sel "x" 0))) 1)
+                                   (<= (abs (- (table-get u "y" 0) (table-get sel "y" 0))) 1))
+                              (set! tgt u)))
+                        *b-units*)
+              (if tgt (set-toast! (b-stun! sel tgt)) (set-toast! "РЯДОМ НЕТ ПРИШЕЛЬЦА"))))
+            #f)
+      #f)
   (if (and (eq? *screen* 'battle) (key-pressed? "x"))
       (begin (set! *b-mode* (if (eq? *b-mode* 'grenade) 'shoot 'grenade))
              (set-toast! (if (eq? *b-mode* 'grenade) "РЕЖИМ: ГРАНАТА" "РЕЖИМ: ОГОНЬ"))))
@@ -678,6 +749,86 @@
                  (list 186 "F FACTION") (list 247 "G PACT")))
           (draw-text "SPACE PAUSE  1 2 3 SPEED  A D PAN  K SAVE  L LOAD"
                      3 (+ y 62) 1 (list 0.55 0.65 0.80))))))
+
+
+;; ─────────────────────────── главное меню ───────────────────────────
+
+(define *started* #f)
+(define *difficulty* 3)          ;; 1..5
+(define *menu-sel* 0)
+(define *seed* 20261201)
+
+(define (difficulty-name d)
+  (cond ((= d 1) "НОВОБРАНЕЦ")
+        ((= d 2) "ОПЫТНЫЙ")
+        ((= d 3) "ВЕТЕРАН")
+        ((= d 4) "ГЕНИЙ")
+        ((= d 5) "СУПЕРМЕН")
+        (else "ВЕТЕРАН")))
+
+(define (menu-items)
+  (list "НОВАЯ ИГРА"
+        (string-append "СЛОЖНОСТЬ: " (difficulty-name *difficulty*))
+        "ЗАГРУЗИТЬ СОХРАНЕНИЕ"
+        "ВЫХОД"))
+
+(define (menu-start-new!)
+  (ox-world-new *seed*)
+  (table-set! *xcom* "difficulty" *difficulty*)
+  (set! *sel* 0)
+  (set! *ufo-sel* -1)
+  (set! *site-sel* -1)
+  (set! *screen* 'geo)
+  (set! *started* #t)
+  (set-toast! (string-append "НОВАЯ ИГРА: " (difficulty-name *difficulty*)
+                             " · 16 СТРАН")))
+
+(define (menu-load!)
+  (let ((r (w-load "saves/xcom.json")))
+    (if (string=? r "ОК")
+        (begin
+          (set! *started* #t)
+          (set! *screen* 'geo)
+          (set-toast! "СОХРАНЕНИЕ ЗАГРУЖЕНО"))
+        (set-toast! "СОХРАНЕНИЙ НЕТ"))))
+
+(define (menu-activate! i)
+  (cond ((= i 0) (menu-start-new!))
+        ((= i 1) (set! *difficulty* (if (>= *difficulty* 5) 1 (+ *difficulty* 1))))
+        ((= i 2) (menu-load!))
+        (else (set-toast! "ВЫХОД: ЗАКРОЙТЕ ОКНО"))))
+
+(define (draw-menu)
+  (gpu-clear 0.015 0.02 0.04)
+  ;; фон: звёздное поле (детерминированное) + полоса
+  (let ((i 0))
+    (while (< i 90)
+      (let ((x (mod (hash-int i 17) 320))
+            (y (mod (hash-int i 71) 240))
+            (b (+ 0.25 (* 0.006 (mod (hash-int i 13) 90)))))
+        (gpu-fill-rect x y 1 1 b b (+ 0.05 b)))
+      (set! i (+ i 1))))
+  (gpu-fill-rect 0 26 320 1 0.25 0.55 0.75)
+  (gpu-fill-rect 0 27 320 1 0.10 0.20 0.30)
+  (draw-text "X-COM" 12 10 3 (list 0.55 0.95 1.0))
+  (draw-text "RLISP EDITION" 96 14 1 (list 0.75 0.85 0.95))
+  (draw-text "ЖИВОЙ МИР, ДИПЛОМАТИЯ, ШПИОНАЖ" 12 34 1 (list 0.70 0.80 0.60))
+  (let ((j 0))
+    (for-each (lambda (txt)
+                (let ((y (+ 70 (* j 20))))
+                  (if (= j *menu-sel*)
+                      (begin
+                        (gpu-fill-rect 40 (- y 3) 240 14 0.10 0.22 0.30)
+                        (gpu-fill-rect 40 (- y 3) 2 14 0.55 0.90 1.0)))
+                  (draw-text txt 54 y 1 (if (= j *menu-sel*)
+                                            (list 1.0 1.0 0.85) (list 0.75 0.80 0.85)))
+                  (set! j (+ j 1))))
+              (menu-items)))
+  (gpu-fill-rect 0 176 320 1 0.16 0.28 0.40)
+  (draw-text (string-append "ГРАФИКА: " (battle-art-name)) 12 184 1 (list 0.65 0.85 0.70))
+  (draw-text "ВЕРСИЯ 021 OPENXCOM PORT" 12 194 1 (list 0.55 0.60 0.70))
+  (draw-text "МЫШЬ ИЛИ СТРЕЛКИ, ПРОБЕЛ - ВЫБОР" 12 210 1 (list 0.50 0.58 0.68))
+  (draw-text "ДАННЫЕ: OPENXCOM .RUL" 12 220 1 (list 0.45 0.52 0.62)))
 
 (define (draw-toast)
   (if (and (eq? *screen* 'geo) (< *frame* *toast-until*))
@@ -907,6 +1058,9 @@
 
 (define (draw-battle)
   (gpu-clear 0.02 0.03 0.05)
+  ;; фон из оригинального BACK01.BDY, если файлы игры на месте
+  (if (and (> *b-bg* 0) (defined? '*b-bg*))
+      (gpu-blit-tex *b-bg* 0 0 1.0 (list 0.55 0.55 0.55)))
   (gpu-fill-rect 0 0 320 14 0.06 0.05 0.05)
   (gpu-fill-rect 0 14 320 1 0.55 0.25 0.25)
   (draw-text "ТАКТИЧЕСКИЙ БОЙ" 4 4 1 (list 1.0 0.75 0.65))
@@ -1209,6 +1363,7 @@
 
 (define (draw)
   (cond
+   ((eq? *screen* 'menu) (draw-menu))
    ((eq? *screen* 'stores) (draw-stores))
    ((eq? *screen* 'roster) (draw-roster))
    ((eq? *screen* 'manuf) (draw-manuf))

@@ -452,6 +452,8 @@ pub fn register_hal(env: Gc, hal: &Rc<RefCell<Hal>>, root: PathBuf) {
         hal.tex_register(id, w, hh, &px);
         Ok(Value::Int(id))
     });
+    super::xcom_lisp::register(env, hal, root.clone());
+
     // texture-load-png: PNG-байты (f32-вектор 0..255, например из
     // base64-decode) → декодер движка (png.rs) → текстура в реестре.
     // Путь для встроенных в glTF текстур без временных файлов.

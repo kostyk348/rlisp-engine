@@ -79,3 +79,30 @@
                 (if (research-done? (nth e 0)) (set! out (cons e out))))
               *ox-upedia*)
     (reverse out)))
+
+;; ——— ЗАКАЗ (трансфер): покупка изделия с доставкой через N дней ———
+(define *orders* '())
+(define (order-item! id qty)
+  (let ((cost (* qty (manuf-cost id))))
+    (if (< (table-get *xcom* "treasury" 0.0) (/ cost 1000.0)) "НЕТ СРЕДСТВ"
+        (begin
+          (table-set! *xcom* "treasury"
+                      (- (table-get *xcom* "treasury" 0.0) (/ cost 1000.0)))
+          (set! *orders* (append *orders* (list (list id 3 qty))))
+          (log! (string-append "ЗАКАЗ: " id " x" (number->string qty) " — доставка 3 дня"))
+          "ОК"))))
+
+(define (orders-step!)
+  ;; доставка: через 3 дня изделия падают на склад
+  (let ((out '()))
+    (for-each (lambda (o)
+                (let ((d (- (nth o 1) 1)))
+                  (if (<= d 0)
+                      (begin
+                        (table-set! *stores* (nth o 0)
+                                    (+ (table-get *stores* (nth o 0) 0) (nth o 2)))
+                        (log! (string-append "ДОСТАВЛЕНО: " (nth o 0))))
+                      (set! out (cons (list (nth o 0) d (nth o 2)) out)))))
+              *orders*)
+    (set! *orders* (reverse out))
+    (length *orders*)))

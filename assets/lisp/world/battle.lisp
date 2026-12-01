@@ -25,15 +25,7 @@
 (define (b-wall? x y) (>= (b-tile x y) 1))
 
 ;; ——— текстуры юнитов (нарезанные CC0-спрайты) ———
-(define (battle-load-art!)
-  (set! *b-tex* (make-table))
-  (let ((i 0))
-    (while (< i 14)
-      (let ((path (string-append "assets/battle/unit_"
-                                 (if (< i 10) "0" "") (number->string i) ".png")))
-        (table-set! *b-tex* i (texture-load path)))
-      (set! i (+ i 1))))
-  (table-count *b-tex*))
+;; battle-load-art! живёт в xcom_art.lisp (PCK/TAB → CC0-фолбэк)
 
 (define (b-unit-new side x y frame hp tu name)
   (let ((u (make-table)))
@@ -102,11 +94,15 @@
        (set! i (+ i 1)))
      squad))
   ;; пришельцы: тяжёлая плазма (items.rul) — урон 85, точность 65, 30 TU
-  (let ((frames (list 5 6 7)) (i 0))
+  (let ((frames (if (string=? *art-source* "cc0") (list 5 6 7) (list 1 2 3))) (i 0))
     (for-each
      (lambda (f)
-       (let ((a (b-unit-new 'alien (- *b-w* 2) (+ 3 (* i 2)) f 30 54
-                            (string-append "СЕКТОИД-" (number->string (+ i 1))))))
+       (let* ((leader (and (= i 0) (> (length frames) 1)))
+              (hp (if leader 45 30))
+              (a (b-unit-new 'alien (- *b-w* 2) (+ 3 (* i 2)) f hp 54
+                             (if leader "КОМАНДИР"
+                                 (string-append "СЕКТОИД-" (number->string (+ i 1)))))))
+         (table-set! a "leader" leader)
          (table-set! a "acc" 65)
          (table-set! a "tu-cost" 30)
          (table-set! a "dmg" 85)
@@ -158,6 +154,8 @@
 
 ;; ——— дым ———
 (define *b-smoke* '())
+(define *b-bg* 0)
+(define *art-source* "cc0")
 
 (define (b-smoke? x y)
   (let ((found #f))
@@ -236,6 +234,25 @@
    *b-units*)
   (b-smoke-add! tx ty 3)
   *b-log*)
+
+(define (b-stun! thrower target)
+  ;; стан-удар в упор: 15 TU, шанс 60% — пришелец уходит в пленные
+  (if (< (table-get thrower "tu" 0) 15) "НЕТ TU"
+      (let ((adj (and (<= (abs (- (table-get thrower "x" 0) (table-get target "x" 0))) 1)
+                      (<= (abs (- (table-get thrower "y" 0) (table-get target "y" 0))) 1))))
+        (if (not adj) "НЕ В УПОР"
+            (begin
+              (table-set! thrower "tu" (- (table-get thrower "tu" 0) 15))
+              (if (< (random-int 1 100) 60)
+                  (begin
+                    (table-set! target "alive" #f)
+                    (table-set! target "stunned" #t)
+                    (table-set! *xcom* "prisoners"
+                                (+ (table-get *xcom* "prisoners" 0) 1))
+                    (set! *b-log* (string-append (table-get target "name" "")
+                                                 ": ОГЛУШЁН — ПЛЕННЫЙ"))
+                    "ПЛЕНЁН")
+                  (begin (set! *b-log* "СТАН-УДАР ПРОМАХ") "МИМО")))))))
 
 (define (b-grenade! thrower tx ty)
   (if (< (table-get thrower "tu" 0) 25) "НЕТ TU"

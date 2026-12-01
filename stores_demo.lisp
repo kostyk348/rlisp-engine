@@ -1,0 +1,10 @@
+;; stores_demo.lisp — склад: пленные, изделия, трофеи
+(load "geoscape.lisp")
+(dotimes (i 30) (w-tick!))
+(table-set! *xcom* "prisoners" 3)
+(table-set! *xcom* "salvage" 5)
+(table-set! (table-get *xcom* "done") "LASER_PISTOL" 1)
+(manuf-start! "LASER_PISTOL" 3)
+(dotimes (i 20) (w-manuf-step!))
+(set! *screen* 'stores)
+(define (update dt) #f)
