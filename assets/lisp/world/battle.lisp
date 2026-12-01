@@ -78,18 +78,35 @@
                             (table-get sol "health" 25)
                             (table-get sol "tu" 50)
                             (table-get sol "name" "БОЕЦ"))))
-         (table-set! u "acc" (table-get sol "firing" 50))
+         (let* ((wid (table-get sol "weapon" "STR_RIFLE"))
+                (w (weapon-def wid))
+                (wacc (if w (nth w 1) 60))
+                (wtu (if w (nth w 2) 25))
+                (wpow (if w (nth w 4) 26))
+                (wclip (if w (nth w 5) 20))
+                ;; точность выстрела = оружие + половина поправки на навык стрельбы
+                (firing (table-get sol "firing" 60)))
+           (table-set! u "acc" (max 5 (min 95 (floor (+ wacc (/ (- firing 60) 2))))))
+           (table-set! u "tu-cost" wtu)
+           (table-set! u "dmg" wpow)
+           (table-set! u "weapon" wid)
+           (table-set! u "ammo" wclip))
          (table-set! u "soldier" sol)
          (set! *b-units* (cons u *b-units*)))
        (set! i (+ i 1)))
      squad))
+  ;; пришельцы: тяжёлая плазма (items.rul) — урон 85, точность 65, 30 TU
   (let ((frames (list 5 6 7)) (i 0))
     (for-each
      (lambda (f)
-       (set! *b-units*
-             (cons (b-unit-new 'alien (- *b-w* 2) (+ 3 (* i 2)) f 30 54
-                               (string-append "СЕКТОИД-" (number->string (+ i 1))))
-                   *b-units*))
+       (let ((a (b-unit-new 'alien (- *b-w* 2) (+ 3 (* i 2)) f 30 54
+                            (string-append "СЕКТОИД-" (number->string (+ i 1))))))
+         (table-set! a "acc" 65)
+         (table-set! a "tu-cost" 30)
+         (table-set! a "dmg" 85)
+         (table-set! a "weapon" "ALIEN_HEAVY_PLASMA")
+         (table-set! a "ammo" 99)
+         (set! *b-units* (cons a *b-units*)))
        (set! i (+ i 1)))
      frames))
   (set! *b-units* (reverse *b-units*))
@@ -160,24 +177,34 @@
           "ОК")))))
 
 (define (b-shoot! shooter target)
-  ;; точность 60 (пистолет), урон 26; за стеной не стреляем
-  (if (< (table-get shooter "tu" 0) 18)
-      "НЕТ TU"
-      (begin
-        (table-set! shooter "tu" (- (table-get shooter "tu" 0) 18))
-        (if (not (b-los? (table-get shooter "x" 0) (table-get shooter "y" 0)
-                         (table-get target "x" 0) (table-get target "y" 0)))
-            (begin (set! *b-log* "НЕТ ЛИНИИ ОГНЯ") "МИМО")
-            (if (< (random-int 1 100) (table-get shooter "acc" 55))
+  ;; урон/точность/цена выстрела — из оружия бойца (items.rul), патроны расходуются
+  (let ((cost (table-get shooter "tu-cost" 25))
+        (dmg (table-get shooter "dmg" 26))
+        (acc (table-get shooter "acc" 55))
+        (ammo (table-get shooter "ammo" 99)))
+
+    (cond
+     ((< (table-get shooter "tu" 0) cost) "НЕТ TU")
+     ((<= ammo 0)
+      (set! *b-log* (string-append (table-get shooter "name" "") ": ПАТРОНЫ"))
+      "НЕТ ПАТРОНОВ")
+     ((not (b-los? (table-get shooter "x" 0) (table-get shooter "y" 0)
+                   (table-get target "x" 0) (table-get target "y" 0)))
+      (set! *b-log* "НЕТ ЛИНИИ ОГНЯ")
+      "МИМО")
+     (else
+      (table-set! shooter "tu" (- (table-get shooter "tu" 0) cost))
+      (table-set! shooter "ammo" (- ammo 1))
+      (if (< (random-int 1 100) acc)
+          (begin
+            (table-set! target "hp" (- (table-get target "hp" 0) (+ dmg (- (random-int 0 7) 3))))
+            (if (<= (table-get target "hp" 0) 0)
                 (begin
-                  (table-set! target "hp" (- (table-get target "hp" 0) 26))
-                  (if (<= (table-get target "hp" 0) 0)
-                      (begin
-                        (table-set! target "alive" #f)
-                        (set! *b-log* (string-append (table-get target "name" "") " УНИЧТОЖЕН")))
-                      (set! *b-log* (string-append (table-get target "name" "") " РАНЕН")))
-                  "ПОПАЛ")
-                (begin (set! *b-log* "ПРОМАХ") "МИМО"))))))
+                  (table-set! target "alive" #f)
+                  (set! *b-log* (string-append (table-get target "name" "") " УНИЧТОЖЕН")))
+                (set! *b-log* (string-append (table-get target "name" "") " РАНЕН")))
+            "ПОПАЛ")
+          (begin (set! *b-log* "ПРОМАХ") "МИМО"))))))
 
 ;; ——— ИИ пришельцев ———
 (define (b-ai-target a)
@@ -197,7 +224,7 @@
     (if (not tgt) #f
         (if (and (b-los? (table-get a "x" 0) (table-get a "y" 0)
                          (table-get tgt "x" 0) (table-get tgt "y" 0))
-                 (>= (table-get a "tu" 0) 18))
+                 (>= (table-get a "tu" 0) (table-get a "tu-cost" 25)))
             (begin (b-shoot! a tgt) #t)
             (let* ((dx (- (table-get tgt "x" 0) (table-get a "x" 0)))
                    (dy (- (table-get tgt "y" 0) (table-get a "y" 0)))
@@ -265,7 +292,7 @@
     (if (not tgt) #f
         (if (and (b-los? (table-get a "x" 0) (table-get a "y" 0)
                          (table-get tgt "x" 0) (table-get tgt "y" 0))
-                 (>= (table-get a "tu" 0) 18))
+                 (>= (table-get a "tu" 0) (table-get a "tu-cost" 25)))
             (begin (b-shoot! a tgt) #t)
             (let* ((dx (- (table-get tgt "x" 0) (table-get a "x" 0)))
                    (dy (- (table-get tgt "y" 0) (table-get a "y" 0)))

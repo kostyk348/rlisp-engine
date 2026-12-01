@@ -141,11 +141,17 @@
 (define (handle-click!)
   (let ((mx (mouse-x)) (my (mouse-y)))
     (cond
-     ;; личный состав: кнопка найма
+     ;; личный состав: найм, выбор бойца, смена оружия
      ((eq? *screen* 'roster)
-      (if (in-rect? mx my 8 186 130 14)
-          (set-toast! (roster-hire!))
-          #f))
+      (cond
+       ((in-rect? mx my 8 186 130 14) (set-toast! (roster-hire!)))
+       ((and (>= my 25) (< my 145))
+        (let ((j (clamp (floor (/ (- my 26) 10)) 0 (- (length *roster*) 1))))
+          (set! *r-sel* j)
+          (if (>= mx 252)
+              (let ((sol (nth *roster* j)))
+                (if sol (set-toast! (string-append "ОРУЖИЕ: " (weapon-short (soldier-cycle-weapon! sol)))))))))
+       (else #f)))
      ;; производство: строка списка / кнопка СТРОИТЬ
      ((eq? *screen* 'manuf)
       (cond
@@ -897,6 +903,11 @@
 
 ;; ─────────────────────────── личный состав ───────────────────────────
 
+(define (weapon-short id)
+  (if (and (>= (string-length id) 4) (string=? (cut-str id 4) "STR_"))
+      (cut-str-off id 4)
+      id))
+
 (define (draw-roster)
   (gpu-clear 0.03 0.04 0.07)
   (gpu-fill-rect 0 0 320 14 0.08 0.06 0.05)
@@ -905,7 +916,7 @@
   (draw-text (string-append "СОЛДАТ " (number->string (length *roster*))
                             "  ЖАЛОВАНЬЕ " (number->string (floor (roster-salary!))) "K/МЕС")
              160 4 1 (list 0.80 0.85 0.70))
-  (draw-text "ИМЯ       ЗВАНИЕ      TU  HP  СТР  МИС  УБИ" 4 18 1 (list 0.70 0.72 0.60))
+  (draw-text "ИМЯ      ЗВАНИЕ     TU HP СТР МИС УБ ОРУЖИЕ" 4 18 1 (list 0.70 0.72 0.60))
   (let ((j 0))
     (each-soldier
      (lambda (s)
@@ -918,7 +929,9 @@
              (draw-text (number->string (table-get s "health" 0)) 160 y 1 (list 0.75 0.85 0.85))
              (draw-text (number->string (table-get s "firing" 0)) 182 y 1 (list 0.90 0.80 0.55))
              (draw-text (number->string (table-get s "missions" 0)) 212 y 1 (list 0.75 0.80 0.90))
-             (draw-text (number->string (table-get s "kills" 0)) 240 y 1 (list 0.90 0.60 0.55))))
+             (draw-text (number->string (table-get s "kills" 0)) 240 y 1 (list 0.90 0.60 0.55))
+             (draw-text (cut-str (weapon-short (table-get s "weapon" "STR_RIFLE")) 10)
+                        256 y 1 (list 0.80 0.85 0.95))))
        (set! j (+ j 1)))))
   (gpu-fill-rect 8 186 130 14 0.10 0.18 0.14)
   (gpu-fill-rect 8 186 130 1 0.30 0.75 0.45)

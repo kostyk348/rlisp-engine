@@ -9,6 +9,58 @@
 (define *soldier-cost* 40.0)     ;; k$ (40 000 в данных)
 (define *soldier-salary* 20.0)   ;; k$/мес
 
+;; ——— оружие из items.rul: (id точность TU патрон урон ёмкость) ———
+(define (weapon-def id)
+  (let ((out #f))
+    (for-each (lambda (w) (if (and (not out) (string=? (nth w 0) id)) (set! out w))) *ox-weapons*)
+    out))
+
+(define (weapon-in-research? id)
+  (let ((rid (if (>= (string-length id) 4) (cut-str-off id 4) id)) (found #f))
+    (for-each (lambda (r) (if (string=? (nth r 0) rid) (set! found #t))) *ox-research*)
+    found))
+(define (cut-str-off s n)
+  (let ((out "") (i n) (len (string-length s)))
+    (while (< i len) (set! out (string-append out (string-at s i))) (set! i (+ i 1)))
+    out))
+
+(define (in-list? x lst)
+  (let ((found #f))
+    (for-each (lambda (e) (if (string=? e x) (set! found #t))) lst)
+    found))
+
+(define (weapon-available? id)
+  ;; стартовое оружие доступно сразу; лазер/плазма — по исследованию
+  (let ((start (list "STR_PISTOL" "STR_RIFLE" "STR_HEAVY_CANNON" "STR_AUTO_CANNON")))
+    (if (in-list? id start) #t
+        (let ((rid (if (>= (string-length id) 4) (cut-str-off id 4) id)))
+          (or (table-has? (table-get *xcom* "done") rid)
+              (not (weapon-in-research? id)))))))
+
+(define (roster-weapons)
+  ;; доступное бойцам оружие: только человеческое (STR_*), не оружие пришельцев
+  (let ((out '()))
+    (for-each (lambda (w)
+                (let ((id (nth w 0)))
+                  (if (and (weapon-available? id) (>= (string-length id) 4)
+                           (string=? (cut-str id 4) "STR_"))
+                      (set! out (cons id out)))))
+              *ox-weapons*)
+    (reverse out)))
+
+(define (soldier-cycle-weapon! sol)
+  (let* ((all (roster-weapons))
+         (cur (table-get sol "weapon" "STR_RIFLE"))
+         (nxt #f) (seen #f))
+    (for-each (lambda (id)
+                (if (and (not nxt) seen (not (string=? id cur))) (set! nxt id)))
+              all)
+    ;; если текущего нет в списке — берём первый
+    (if (not nxt)
+        (set! nxt (car all)))
+    (table-set! sol "weapon" nxt)
+    nxt))
+
 (define (soldier-new name i)
   (let ((s (make-table)))
     (table-set! s "name" name)
@@ -19,6 +71,7 @@
     (table-set! s "missions" 0)
     (table-set! s "kills" 0)
     (table-set! s "rank" "РОКИ")
+    (table-set! s "weapon" "STR_RIFLE")
     (table-set! s "alive" #t)
     s))
 

@@ -143,6 +143,36 @@ NAMES = {
 }
 
 
+
+def load_yaml_items(path):
+    """Плоский разбор .rul: {type: {поле: значение}} — достаточно для items.rul."""
+    text = path.read_text(encoding="utf-8", errors="ignore")
+    items = {}
+    for block in re.split(r"\n  - type: ", text)[1:]:
+        lines = block.split("\n")
+        tid = lines[0].strip()
+        d, i = {}, 0
+        while i < len(lines):
+            ln = lines[i]
+            m = re.match(r"\s+(\w+):\s*(\S+)\s*$", ln)
+            if m:
+                k, v = m.group(1), m.group(2)
+                try:
+                    d[k] = int(float(v))
+                except ValueError:
+                    d[k] = v.strip('"')
+            if re.match(r"\s+compatibleAmmo:", ln):
+                for nxt in lines[i + 1:]:
+                    t = nxt.strip()
+                    if t.startswith("- "):
+                        d["ammo"] = t[2:].strip()
+                        break
+                    if t and not t.startswith("-"):
+                        break
+            i += 1
+        items[tid] = d
+    return items
+
 def main():
     root = Path(sys.argv[1])
     out = Path(sys.argv[2])
@@ -374,6 +404,24 @@ def main():
         title = title.replace('"', "'")
         lines.append('   (list "%s" "%s" "%s")' % (rid, title[:60], body[:400]))
         up_count += 1
+    lines.append("   ))")
+
+    # ── оружие: battleType 1 (огнестрел/энерго), урон из патрона ──
+    items_rul = load_yaml_items(root / "bin/standard/xcom1/items.rul")
+    weapons = []
+    for tid, d in items_rul.items():
+        if d.get("battleType") == 1:
+            ammo = d.get("ammo", "")
+            ad = items_rul.get(ammo, {})
+            weapons.append((tid, d.get("accuracySnap", 60), d.get("tuSnap", 25),
+                            ammo, ad.get("power", 20), ad.get("clipSize", 10)))
+    weapons.sort()
+    lines.append("")
+    lines.append(";; оружие: (id точность TU патрон урон ёмкость) — items.rul")
+    lines.append("(define *ox-weapons*")
+    lines.append("  (list")
+    for w in weapons:
+        lines.append('   (list "%s" %d %d "%s" %d %d)' % w)
     lines.append("   ))")
 
     out.parent.mkdir(parents=True, exist_ok=True)
