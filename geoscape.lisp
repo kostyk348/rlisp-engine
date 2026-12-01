@@ -229,13 +229,18 @@
        ((in-rect? mx my 247 206 58 12)
         (set-toast! (xcom! 'trade-deal "usa" (table-get (country-selected) "id" "usa"))))
        (else #f)))
-     ;; карта: клик по стране
+     ;; карта: клик по НЛО — выбор для перехвата, иначе по стране
      ((< my 160)
-      (let ((c (country-at mx my)))
-        (if c
+      (let ((ui (ufo-at mx my)))
+        (if (>= ui 0)
             (begin
-              (set! *sel* (table-get c "i" 0))
-              (set-toast! (string-append "ВЫБРАНО: " (id-upper c)))))))
+              (set! *ufo-sel* ui)
+              (set-toast! (string-append "НЛО: " (nth (nth (nth *ufos* ui) 0) 0) " — F ПЕРЕХВАТ")))
+            (let ((c (country-at mx my)))
+              (if c
+                  (begin
+                    (set! *sel* (table-get c "i" 0))
+                    (set-toast! (string-append "ВЫБРАНО: " (id-upper c)))))))))
      (else #f))))
 
 (define (update dt)
@@ -260,6 +265,13 @@
         (set! *screen* (if (eq? *screen* 'manuf) 'geo 'manuf))
         (set! *last-input-frame* *frame*)
         (set-toast! (if (eq? *screen* 'manuf) "ПРОИЗВОДСТВО" "КАРТА МИРА"))))
+  (if (key-pressed? "f")
+      (begin
+        (set! *last-input-frame* *frame*)
+        (let ((u (ufo-selected)))
+          (set-toast! (if u
+                          (string-append "ПЕРЕХВАТ: " (intercept-start! u))
+                          "НЛО НЕ ВЫБРАНО (КЛИК ПО МЕТКЕ)")))))
   (if (key-pressed? "k")
       (begin (set-toast! (w-save "saves/xcom.json")) (set! *last-input-frame* *frame*)))
   (if (key-pressed? "l")
@@ -389,15 +401,50 @@
   (gpu-fill-rect 3 3 60 1 0.20 0.55 0.75)
   (draw-text "X-COM" 6 7 2 (list 0.45 0.90 1.0)))
 
+(define *ufo-sel* -1)
+
+(define (ufo-selected)
+  (if (and (>= *ufo-sel* 0) (< *ufo-sel* (length *ufos*)))
+      (nth *ufos* *ufo-sel*)
+      #f))
+
+(define (draw-base-marker)
+  ;; база X-COM на карте: маленький ромб с подписью
+  (let ((x 150) (y 44))
+    (gpu-fill-rect (- x 2) y 5 2 0.35 0.95 0.55)
+    (gpu-fill-rect (- x 3) (+ y 2) 7 2 0.35 0.95 0.55)
+    (gpu-fill-rect (- x 2) (+ y 4) 5 2 0.35 0.95 0.55)
+    (gpu-fill-rect x (+ y 3) 1 1 1.0 1.0 1.0)
+    (draw-text "БАЗА" (- x 8) (+ y 8) 1 (list 0.45 0.95 0.60))))
+
 (define (draw-ufos)
-  (for-each
-   (lambda (u)
-     (let ((x (lon->x (nth u 6)))
-           (y (lat->y (nth u 7))))
-       (gpu-fill-rect x y 3 3 1.0 0.25 0.2)
-       (gpu-fill-rect (- x 1) (+ y 1) 5 1 1.0 0.55 0.35)
-       (gpu-fill-rect (+ x 1) (- y 1) 1 5 1.0 0.55 0.35)))
-   *ufos*))
+  (let ((i 0))
+    (for-each
+     (lambda (u)
+       (let ((x (lon->x (nth u 6)))
+             (y (lat->y (nth u 7))))
+         (if (= i *ufo-sel*)
+             (begin
+               (gpu-fill-rect (- x 2) (- y 2) 7 7 0.95 0.85 0.30)
+               (gpu-fill-rect x y 3 3 1.0 1.0 0.85))
+             (begin
+               (gpu-fill-rect x y 3 3 1.0 0.25 0.2)
+               (gpu-fill-rect (- x 1) (+ y 1) 5 1 1.0 0.55 0.35)
+               (gpu-fill-rect (+ x 1) (- y 1) 1 5 1.0 0.55 0.35))))
+       (set! i (+ i 1)))
+     *ufos*)))
+
+(define (ufo-at mx my)
+  ;; ближайший НЛО в радиусе 8 px от клика
+  (let ((i 0) (best -1) (bd 64))
+    (for-each (lambda (u)
+                (let ((dx (- mx (lon->x (nth u 6))))
+                      (dy (- my (lat->y (nth u 7))))
+                      (d (+ (* dx dx) (* dy dy))))
+                  (if (< d bd) (begin (set! bd d) (set! best i))))
+                (set! i (+ i 1)))
+              *ufos*)
+    best))
 
 (define (sat-color c)
   (cond ((= (table-get c "satisfaction" 2) 3) (list 0.45 0.95 0.45))
@@ -460,7 +507,8 @@
           (draw-text (string-append "UFO " (number->string (length *ufos*))
                                     "  SHOT " (number->string (stat "ufo_shot_by_country"))
                                     "  MISS " (number->string (stat "ufo_completed")))
-                     3 (+ y 11) 1 (list 0.75 0.80 0.55))
+                     3 (+ y 11) 1 (list 0.90 0.60 0.45))
+          (draw-text (craft-status-line) 3 (+ y 30) 1 (list 0.55 0.88 0.95))
           (draw-threat-bar 250 (+ y 10) 20)
           (draw-text (string-append "SELECT: " (id-upper sel))
                      3 (+ y 22) 1 (list 1.0 1.0 0.55))
@@ -903,6 +951,24 @@
 
 ;; ─────────────────────────── личный состав ───────────────────────────
 
+(define (craft-status-line)
+  ;; состояние перехватчиков игрока
+  (let ((ready 0) (repair 0) (busy 0) (gone 0))
+    (for-each (lambda (pair)
+                (let ((c (cadr pair)))
+                  (if c
+                      (let ((st (table-get c "state" "ready")))
+                        (cond ((string=? st "ready") (set! ready (+ ready 1)))
+                              ((string=? st "repair") (set! repair (+ repair 1)))
+                              ((string=? st "engaged") (set! busy (+ busy 1)))
+                              ((string=? st "destroyed") (set! gone (+ gone 1)))
+                              (else #f))))))
+              (craft-index->table))
+    (string-append "КРАФТ " (number->string ready) " ГОТОВ"
+                   (if (> busy 0) (string-append " " (number->string busy) " В БОЮ") "")
+                   (if (> repair 0) (string-append " " (number->string repair) " РЕМОНТ") "")
+                   "  F ПЕРЕХВАТ")))
+
 (define (weapon-short id)
   (if (and (>= (string-length id) 4) (string=? (cut-str id 4) "STR_"))
       (cut-str-off id 4)
@@ -955,7 +1021,7 @@
     (draw-map)
     (draw-countries)
     (draw-ufos)
-    (draw-base)
+    (draw-base-marker)
     (draw-panel)
     (draw-log)))
   (draw-toast)

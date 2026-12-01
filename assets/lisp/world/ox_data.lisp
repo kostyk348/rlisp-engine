@@ -375,3 +375,24 @@
    (list "STR_TANK_LASER_CANNON" 50 33 "" 20 10)
    (list "STR_TANK_ROCKET_LAUNCHER" 55 45 "STR_HWP_ROCKETS" 85 8)
    ))
+
+;; крафты: (id топливо прочность скорость слоты цена)
+(define *ox-crafts*
+  (list
+   (list "STR_AVENGER" 60 1200 5400 2 0)
+   (list "STR_FIRESTORM" 20 500 4200 2 0)
+   (list "STR_INTERCEPTOR" 1000 100 2100 2 600000)
+   (list "STR_LIGHTNING" 30 800 3100 1 0)
+   (list "STR_SKYRANGER" 1500 150 760 0 500000)
+   ))
+
+;; оружие крафтов: (id урон дальность точность)
+(define *ox-craft-weapons*
+  (list
+   (list "STR_AVALANCHE" 100 60 80)
+   (list "STR_CANNON_UC" 10 10 25)
+   (list "STR_FUSION_BALL_UC" 230 65 100)
+   (list "STR_LASER_CANNON_UC" 70 21 35)
+   (list "STR_PLASMA_BEAM_UC" 140 52 50)
+   (list "STR_STINGRAY" 70 30 70)
+   ))

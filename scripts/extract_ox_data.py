@@ -424,6 +424,30 @@ def main():
         lines.append('   (list "%s" %d %d "%s" %d %d)' % w)
     lines.append("   ))")
 
+    # ── крафты и их оружие (crafts.rul / craftWeapons.rul) ──
+    crafts_rul = load_yaml_items(root / "bin/standard/xcom1/crafts.rul")
+    crafts = sorted((t, d.get("fuelMax", 0), d.get("damageMax", 0), d.get("speedMax", 0),
+                     d.get("weapons", 0), d.get("costBuy", 0))
+                    for t, d in crafts_rul.items())
+    lines.append("")
+    lines.append(";; крафты: (id топливо прочность скорость слоты цена)")
+    lines.append("(define *ox-crafts*")
+    lines.append("  (list")
+    for c in crafts:
+        lines.append('   (list "%s" %d %d %d %d %d)' % c)
+    lines.append("   ))")
+
+    cw_rul = load_yaml_items(root / "bin/standard/xcom1/craftWeapons.rul")
+    cws = sorted((t, d.get("damage", 0), d.get("range", 0), d.get("accuracy", 0))
+                 for t, d in cw_rul.items())
+    lines.append("")
+    lines.append(";; оружие крафтов: (id урон дальность точность)")
+    lines.append("(define *ox-craft-weapons*")
+    lines.append("  (list")
+    for c in cws:
+        lines.append('   (list "%s" %d %d %d)' % c)
+    lines.append("   ))")
+
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
@@ -435,6 +459,7 @@ def main():
     print("построек:", len(facs))
     print("производство:", len(manuf))
     print("статей UFOpaedia:", up_count)
+    print("крафтов:", len(crafts), "| оружия крафтов:", len(cws), "| оружие солдат:", len(weapons))
     print("регион не определён у:", [s(c["type"]) for c in countries if s(c["type"]) not in region_of])
     print("записано:", out)
 

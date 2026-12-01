@@ -30,6 +30,7 @@
 (load "assets/lisp/world/manuf.lisp")
 (load "assets/lisp/world/roster.lisp")
 (load "assets/lisp/world/persist.lisp")
+(load "assets/lisp/world/air.lisp")
 
 ;; ─────────────────────────── утилиты ───────────────────────────
 
@@ -223,6 +224,7 @@
   (base-init!)
   (manuf-init!)
   (roster-init!)
+  (air-init!)
   (sys-register!)
   (log! "X-COM развёрнут: 16 стран, 15 регионов, правила из .rul OpenXcom")
   #t)
@@ -951,6 +953,8 @@
   (w-agencies!)
   (w-base-step!)
   (w-manuf-step!)
+  (craft-repair-step!)
+  (dogfight-step!)
   (w-xcom-research!)
   (if (= (mod *day* 30) 0) (w-month!))
   *day*)
@@ -965,7 +969,8 @@
               (set! *sys-n* (+ *sys-n* 1)))
             (list w-spawn! w-defense! w-research! w-economy! w-procurement!
                   w-trade! w-crisis! w-diplomacy! w-espionage! w-proxy!
-                  w-agencies! w-base-step! w-manuf-step! w-xcom-research!))
+                  w-agencies! w-base-step! w-manuf-step! w-xcom-research!
+                  craft-repair-step! dogfight-step!))
   (set! *sys-i* 0)
   *sys-n*)
 
