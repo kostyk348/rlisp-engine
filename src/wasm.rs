@@ -93,6 +93,17 @@ impl Session {
         ]));
     }
 
+    /// мышь из JS: kind — "mouse-move" | "mouse-down" | "mouse-up",
+    /// координаты уже в системе фреймбуфера (JS пересчитывает из CSS-размера)
+    pub fn mouse(&mut self, kind: &str, x: f64, y: f64, btn: i64) {
+        self.hal.borrow_mut().queue.push(Value::List(vec![
+            Value::Sym(intern(&kind.to_string())),
+            Value::Float(x),
+            Value::Float(y),
+            Value::Int(btn),
+        ]));
+    }
+
     /// размер сцены мог смениться (window-create) или запросил UI
     pub fn resize(&mut self, w: usize, h: usize) -> Result<(), String> {
         self.hal.borrow_mut().resize_window(w, h);
@@ -217,6 +228,20 @@ pub unsafe extern "C" fn rl_frame(p: *mut Session, dt: f32, wall_ms: f64) -> i32
 pub unsafe extern "C" fn rl_key(p: *mut Session, _ptr: *const u8, len: usize, down: i32) {
     let s = utf8_in(len);
     (*p).key(&s, down != 0);
+}
+
+/// мышь: kind из BUF_IN[0..len], x/y — координаты фреймбуфера, btn 0/1/2
+#[no_mangle]
+pub unsafe extern "C" fn rl_mouse(
+    p: *mut Session,
+    _ptr: *const u8,
+    len: usize,
+    x: f32,
+    y: f32,
+    btn: i32,
+) {
+    let s = utf8_in(len);
+    (*p).mouse(&s, x as f64, y as f64, btn as i64);
 }
 
 #[no_mangle]

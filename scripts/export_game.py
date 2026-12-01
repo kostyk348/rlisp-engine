@@ -115,8 +115,10 @@ function loop(t) {
 
 // клавиатура: только игровые клавиши, чтобы страница не скроллилась
 const keymap = { KeyW:"w", KeyA:"a", KeyS:"s", KeyD:"d", KeyQ:"q", KeyE:"e",
-                 KeyR:"r", KeyT:"t", KeyG:"g", Space:" ", ArrowUp:"w", ArrowDown:"s",
-                 ArrowLeft:"a", ArrowRight:"d" };
+                 KeyR:"r", KeyT:"t", KeyG:"g", KeyB:"b", KeyO:"o", KeyX:"x",
+                 KeyI:"i", KeyF:"f", Space:" ", Tab:"tab", Enter:"enter",
+                 Digit1:"1", Digit2:"2", Digit3:"3",
+                 ArrowUp:"w", ArrowDown:"s", ArrowLeft:"a", ArrowRight:"d" };
 function sendKey(e, down) {
   const k = keymap[e.code];
   if (!k || !S) return;
@@ -128,6 +130,29 @@ function sendKey(e, down) {
 }
 window.addEventListener("keydown", (e) => sendKey(e, true));
 window.addEventListener("keyup", (e) => sendKey(e, false));
+// ——— мышь: CSS-координаты → координаты фреймбуфера ———
+function sendMouse(e, kind, btn) {
+  if (!S) return;
+  const cv = $("screen");
+  const r = cv.getBoundingClientRect();
+  const w = ex.rl_w(S), h = ex.rl_h(S);
+  const x = (e.clientX - r.left) * (w / Math.max(1, r.width));
+  const y = (e.clientY - r.top) * (h / Math.max(1, r.height));
+  const b = enc.encode(kind);
+  const IN = ex.rl_scratch_in();
+  new Uint8Array(ex.memory.buffer).set(b, IN);
+  ex.rl_mouse(S, IN, b.length, x, y, btn);
+}
+const cv0 = $("screen");
+cv0.addEventListener("mousemove", (e) => sendMouse(e, "mouse-move", 0));
+cv0.addEventListener("mousedown", (e) => { e.preventDefault(); sendMouse(e, "mouse-down", e.button); });
+cv0.addEventListener("mouseup", (e) => sendMouse(e, "mouse-up", e.button));
+cv0.addEventListener("contextmenu", (e) => e.preventDefault());
+cv0.addEventListener("touchstart", (e) => {
+  const t = e.touches[0];
+  if (t) sendMouse({ clientX: t.clientX, clientY: t.clientY }, "mouse-down", 0);
+}, { passive: true });
+cv0.addEventListener("touchend", () => sendMouse({ clientX: 0, clientY: 0 }, "mouse-up", 0), { passive: true });
 $("screen").addEventListener("click", () => $("screen").focus());
 $("fs").addEventListener("click", () => {
   const el = document.documentElement;

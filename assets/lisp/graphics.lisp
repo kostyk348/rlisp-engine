@@ -39,8 +39,28 @@
         (draw-glyph (string-at str i) x y scale col)
         (draw-text-rec str (+ i 1) (+ x (* 4 scale)) y scale col))))
 
+;; — текст через HAL (один натив) с фолбэком на Lisp-путь для старых сборок —
+(define *text-native* (if (defined? 'text-draw) #t #f))
+(define *font-synced* #f)
+
+(define (sync-font!)
+  (if (and *text-native* (not *font-synced*))
+      (begin
+        (for-each
+         (lambda (k)
+           (let ((rows (table-get *font* k #f)))
+             (if rows
+                 (font-set! k (nth rows 0) (nth rows 1) (nth rows 2)
+                            (nth rows 3) (nth rows 4)))))
+         (table-keys *font*))
+        (set! *font-synced* #t))
+      #f))
+
 (define (draw-text str x y scale col)
-  (draw-text-rec str 0 x y scale col))
+  (if *text-native*
+      (begin (sync-font!)
+             (text-draw x y scale (car col) (cadr col) (caddr col) str))
+      (draw-text-rec str 0 x y scale col)))
 
 (define (text-width str scale)
   (* 4 scale (string-length str)))

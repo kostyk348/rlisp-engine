@@ -39,6 +39,25 @@ pub static EMBEDDED_FILES: &[(&str, &[u8])] = &[
         "../models/Texture.png",
         include_bytes!("../../assets/models/Texture.png"),
     ),
+    ("assets/battle/unit_00.png", include_bytes!("../../assets/battle/unit_00.png")),
+    ("assets/battle/unit_01.png", include_bytes!("../../assets/battle/unit_01.png")),
+    ("assets/battle/unit_02.png", include_bytes!("../../assets/battle/unit_02.png")),
+    ("assets/battle/unit_03.png", include_bytes!("../../assets/battle/unit_03.png")),
+    ("assets/battle/unit_04.png", include_bytes!("../../assets/battle/unit_04.png")),
+    ("assets/battle/unit_05.png", include_bytes!("../../assets/battle/unit_05.png")),
+    ("assets/battle/unit_06.png", include_bytes!("../../assets/battle/unit_06.png")),
+    ("assets/battle/unit_07.png", include_bytes!("../../assets/battle/unit_07.png")),
+    ("assets/battle/unit_08.png", include_bytes!("../../assets/battle/unit_08.png")),
+    ("assets/battle/unit_09.png", include_bytes!("../../assets/battle/unit_09.png")),
+    ("assets/battle/unit_10.png", include_bytes!("../../assets/battle/unit_10.png")),
+    ("assets/battle/unit_11.png", include_bytes!("../../assets/battle/unit_11.png")),
+    ("assets/battle/unit_12.png", include_bytes!("../../assets/battle/unit_12.png")),
+    ("assets/battle/unit_13.png", include_bytes!("../../assets/battle/unit_13.png")),
+    // гейоскейп X-COM: карта мира нужна и в браузере (fs там нет)
+    (
+        "assets/geoscape/map.png",
+        include_bytes!("../../assets/geoscape/map.png"),
+    ),
 ];
 
 pub fn embedded_lookup(name: &str) -> Option<&'static [u8]> {
@@ -53,6 +72,20 @@ pub fn embedded_lookup(name: &str) -> Option<&'static [u8]> {
 #[cfg(target_arch = "wasm32")]
 pub static EMBEDDED_LISP: &[(&str, &str)] = &[
     ("core.lisp", include_str!("../../assets/lisp/core.lisp")),
+    (
+        "world_ox.lisp",
+        include_str!("../../assets/lisp/world/world_ox.lisp"),
+    ),
+    ("battle.lisp", include_str!("../../assets/lisp/world/battle.lisp")),
+    ("manuf.lisp", include_str!("../../assets/lisp/world/manuf.lisp")),
+    (
+        "base.lisp",
+        include_str!("../../assets/lisp/world/base.lisp"),
+    ),
+    (
+        "ox_data.lisp",
+        include_str!("../../assets/lisp/world/ox_data.lisp"),
+    ),
     ("ecs.lisp", include_str!("../../assets/lisp/ecs.lisp")),
     ("editor.lisp", include_str!("../../assets/lisp/editor.lisp")),
     ("font.lisp", include_str!("../../assets/lisp/font.lisp")),

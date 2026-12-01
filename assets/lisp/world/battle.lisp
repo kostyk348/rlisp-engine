@@ -1,0 +1,320 @@
+;; battle.lisp — ТАКТИЧЕСКИЙ БОЙ (battlescape) X-COM на rlisp-engine
+;;
+;; Цифры — из данных OpenXcom:
+;;   солдат: TU 60, HP 40 (soldiers.rul maxStats), пистолет: урон 26, точность 60, 18 TU (items.rul)
+;;   сектоид: TU 54, HP 30 (units.rul), стреляет тем же пистолетом.
+;; Графика — CC0 (Kenney/OpenGameArt), см. assets/battle/SOURCE-*.md.
+;;
+;; Что упрощено (честно): сетка 12×12 вместо 40×40 карт, один уровень, без брони и морали,
+;; ход — шаг на клетку, нет свободного прицеливания (только «огонь по цели»).
+;; Всё остальное — как в оригинале: TU тратятся, LOS проверяется, ход по очереди.
+
+(define *b-w* 12)
+(define *b-h* 12)
+(define *b-tiles* (make-table))
+(define *b-units* '())
+(define *b-sel* 0)
+(define *b-turn* 'xcom)
+(define *b-over* #f)
+(define *b-log* "")
+(define *b-tex* (make-table))       ;; frame -> texture id
+(define *b-seed* 1)
+
+(define (b-idx x y) (+ (* y *b-w*) x))
+(define (b-tile x y) (table-get *b-tiles* (b-idx x y) 0))
+(define (b-wall? x y) (>= (b-tile x y) 1))
+
+;; ——— текстуры юнитов (нарезанные CC0-спрайты) ———
+(define (battle-load-art!)
+  (set! *b-tex* (make-table))
+  (let ((i 0))
+    (while (< i 14)
+      (let ((path (string-append "assets/battle/unit_"
+                                 (if (< i 10) "0" "") (number->string i) ".png")))
+        (table-set! *b-tex* i (texture-load path)))
+      (set! i (+ i 1))))
+  (table-count *b-tex*))
+
+(define (b-unit-new side x y frame hp tu name)
+  (let ((u (make-table)))
+    (table-set! u "side" side)
+    (table-set! u "x" x)
+    (table-set! u "y" y)
+    (table-set! u "hp" hp)
+    (table-set! u "maxhp" hp)
+    (table-set! u "tu" tu)
+    (table-set! u "maxtu" tu)
+    (table-set! u "frame" frame)
+    (table-set! u "name" name)
+    (table-set! u "alive" #t)
+    u))
+
+;; ——— генерация карты (детерминированно от seed) ———
+(define (battle-new seed)
+  (random-seed seed)
+  (set! *b-seed* seed)
+  (set! *b-tiles* (make-table))
+  (set! *b-units* '())
+  (set! *b-sel* 0)
+  (set! *b-turn* 'xcom)
+  (set! *b-over* #f)
+  (set! *b-log* "ОПЕРАЦИЯ НАЧАТА")
+  ;; стены по периметру + случайные укрытия внутри (не на стартовых линиях)
+  (let ((x 0) (y 0))
+    (while (< y *b-h*)
+      (set! x 0)
+      (while (< x *b-w*)
+        (let ((edge (or (= x 0) (= y 0) (= x (- *b-w* 1)) (= y (- *b-h* 1))))
+              (mid (and (> x 2) (< x (- *b-w* 3))))
+              (blk (< (mod (hash-int x y seed) 100) 18)))
+          (table-set! *b-tiles* (b-idx x y) (if edge 1 (if (and mid blk) 2 0))))
+        (set! x (+ x 1)))
+      (set! y (+ y 1))))
+  ;; отряд: бойцы из ростера (характеристики из soldiers.rul), пришельцы справа
+  (let ((squad (roster-ready)) (i 0))
+    (for-each
+     (lambda (sol)
+       (let ((u (b-unit-new 'xcom 1 (+ 3 (* i 2)) i
+                            (table-get sol "health" 25)
+                            (table-get sol "tu" 50)
+                            (table-get sol "name" "БОЕЦ"))))
+         (table-set! u "acc" (table-get sol "firing" 50))
+         (table-set! u "soldier" sol)
+         (set! *b-units* (cons u *b-units*)))
+       (set! i (+ i 1)))
+     squad))
+  (let ((frames (list 5 6 7)) (i 0))
+    (for-each
+     (lambda (f)
+       (set! *b-units*
+             (cons (b-unit-new 'alien (- *b-w* 2) (+ 3 (* i 2)) f 30 54
+                               (string-append "СЕКТОИД-" (number->string (+ i 1))))
+                   *b-units*))
+       (set! i (+ i 1)))
+     frames))
+  (set! *b-units* (reverse *b-units*))
+  *b-units*)
+
+;; ——— юниты ———
+(define (b-unit-at x y)
+  (let ((found #f))
+    (for-each (lambda (u)
+                (if (and (table-get u "alive" #f)
+                         (= (table-get u "x" 0) x)
+                         (= (table-get u "y" 0) y))
+                    (set! found u)))
+              *b-units*)
+    found))
+
+(define (b-side-alive side)
+  (let ((n 0))
+    (for-each (lambda (u)
+                (if (and (table-get u "alive" #f) (eq? (table-get u "side" 'x) side))
+                    (set! n (+ n 1))))
+              *b-units*)
+    n))
+
+(define (b-alive-units)
+  (filter (lambda (u) (table-get u "alive" #f)) *b-units*))
+
+(define (b-next-player-unit!)
+  ;; выбрать живого бойца с TU (для удобства: ближайший к текущему индексу)
+  (let ((n (length *b-units*)) (i 0) (found #f))
+    (while (and (< i n) (not found))
+      (let ((u (nth *b-units* i)))
+        (if (and (table-get u "alive" #f)
+                 (eq? (table-get u "side" 'x) 'xcom)
+                 (>= (table-get u "tu" 0) 4))
+            (begin (set! *b-sel* i) (set! found #t))))
+      (set! i (+ i 1)))
+    found))
+
+;; ——— LOS (Брезенхэм по клеткам) ———
+(define (b-los? x0 y0 x1 y1)
+  (let* ((dx (abs (- x1 x0))) (dy (abs (- y1 y0)))
+         (sx (if (< x0 x1) 1 -1)) (sy (if (< y0 y1) 1 -1))
+         (err (- dx dy)) (x x0) (y y0) (blocked #f) (guard 0))
+    (while (and (not blocked) (< guard 40) (or (not (= x x1)) (not (= y y1))))
+      (let ((e2 (* 2 err)))
+        (if (> e2 (- 0 dy)) (begin (set! err (- err dy)) (set! x (+ x sx))))
+        (if (< e2 dx) (begin (set! err (+ err dx)) (set! y (+ y sy)))))
+      (if (and (not (= x x1)) (not (= y y1)) (b-wall? x y)) (set! blocked #t))
+      (set! guard (+ guard 1)))
+    (not blocked)))
+
+;; ——— действия ———
+(define (b-move! u dx dy)
+  (if (or (not (eq? (table-get u "side" 'x) 'xcom))
+          (< (table-get u "tu" 0) 4))
+      "НЕТ TU"
+      (let* ((nx (+ (table-get u "x" 0) dx))
+             (ny (+ (table-get u "y" 0) dy)))
+        (cond
+         ((or (< nx 0) (>= nx *b-w*) (< ny 0) (>= ny *b-h*)) "ЗА КАРТОЙ")
+         ((b-wall? nx ny) "СТЕНА")
+         ((b-unit-at nx ny) "ЗАНЯТО")
+         (else
+          (table-set! u "x" nx)
+          (table-set! u "y" ny)
+          (table-set! u "tu" (- (table-get u "tu" 0) 4))
+          "ОК")))))
+
+(define (b-shoot! shooter target)
+  ;; точность 60 (пистолет), урон 26; за стеной не стреляем
+  (if (< (table-get shooter "tu" 0) 18)
+      "НЕТ TU"
+      (begin
+        (table-set! shooter "tu" (- (table-get shooter "tu" 0) 18))
+        (if (not (b-los? (table-get shooter "x" 0) (table-get shooter "y" 0)
+                         (table-get target "x" 0) (table-get target "y" 0)))
+            (begin (set! *b-log* "НЕТ ЛИНИИ ОГНЯ") "МИМО")
+            (if (< (random-int 1 100) (table-get shooter "acc" 55))
+                (begin
+                  (table-set! target "hp" (- (table-get target "hp" 0) 26))
+                  (if (<= (table-get target "hp" 0) 0)
+                      (begin
+                        (table-set! target "alive" #f)
+                        (set! *b-log* (string-append (table-get target "name" "") " УНИЧТОЖЕН")))
+                      (set! *b-log* (string-append (table-get target "name" "") " РАНЕН")))
+                  "ПОПАЛ")
+                (begin (set! *b-log* "ПРОМАХ") "МИМО"))))))
+
+;; ——— ИИ пришельцев ———
+(define (b-ai-target a)
+  ;; ближайший живой боец X-COM
+  (let ((tgt #f) (best 999))
+    (for-each (lambda (u)
+                (if (eq? (table-get u "side" 'x) 'xcom)
+                    (let ((d (+ (abs (- (table-get u "x" 0) (table-get a "x" 0)))
+                                (abs (- (table-get u "y" 0) (table-get a "y" 0))))))
+                      (if (< d best) (begin (set! best d) (set! tgt u))))))
+              (b-alive-units))
+    tgt))
+
+(define (b-ai-step-one a)
+  ;; один расход TU: огонь при линии огня, иначе шаг к цели
+  (let ((tgt (b-ai-target a)))
+    (if (not tgt) #f
+        (if (and (b-los? (table-get a "x" 0) (table-get a "y" 0)
+                         (table-get tgt "x" 0) (table-get tgt "y" 0))
+                 (>= (table-get a "tu" 0) 18))
+            (begin (b-shoot! a tgt) #t)
+            (let* ((dx (- (table-get tgt "x" 0) (table-get a "x" 0)))
+                   (dy (- (table-get tgt "y" 0) (table-get a "y" 0)))
+                   (mx (if (> (abs dx) (abs dy)) (if (> dx 0) 1 -1) 0))
+                   (my (if (= mx 0) (if (> dy 0) 1 -1) 0))
+                   (nx (+ (table-get a "x" 0) mx))
+                   (ny (+ (table-get a "y" 0) my)))
+              (if (and (not (b-wall? nx ny)) (not (b-unit-at nx ny)))
+                  (begin
+                    (table-set! a "x" nx)
+                    (table-set! a "y" ny)
+                    (table-set! a "tu" (- (table-get a "tu" 0) 4))
+                    #t)
+                  #f))))))
+
+(define (b-ai-step!)
+  (let ((aliens (filter (lambda (u) (eq? (table-get u "side" 'x) 'alien)) (b-alive-units))))
+    (for-each
+     (lambda (a)
+       (let ((steps 0) (acted #t))
+         (while (and acted (< steps 10) (>= (table-get a "tu" 0) 4))
+           (set! acted (b-ai-step-one a))
+           (set! steps (+ steps 1)))))
+     aliens)))
+
+(define (b-check-end!)
+  (cond ((= (b-side-alive 'alien) 0)
+         (set! *b-over* 'win)
+         (roster-after-battle! (b-side-alive 'xcom) (b-side-alive 'xcom)))
+        ((= (b-side-alive 'xcom) 0)
+         (set! *b-over* 'lose)
+         (roster-after-battle! 0 0))
+        (else #f)))
+
+(define (battle-end-turn!)
+  ;; ход пришельцев целиком, затем снова ход игрока (TU восстанавливаются)
+  (if *b-over* #f
+      (begin
+        (b-ai-step!)
+        (b-check-end!)
+        (if (not *b-over*)
+            (begin
+              (for-each (lambda (u)
+                          (if (table-get u "alive" #f)
+                              (table-set! u "tu" (table-get u "maxtu" 0))))
+                        *b-units*)
+              (set! *b-turn* 'xcom)
+              (b-next-player-unit!)))
+        #t)))
+
+
+;; ——— авто-режим (для headless-проверки и демо): обе стороны действуют как ИИ ———
+(define (b-ai-target-of a enemy-side)
+  (let ((tgt #f) (best 999))
+    (for-each (lambda (u)
+                (if (eq? (table-get u "side" 'x) enemy-side)
+                    (let ((d (+ (abs (- (table-get u "x" 0) (table-get a "x" 0)))
+                                (abs (- (table-get u "y" 0) (table-get a "y" 0))))))
+                      (if (< d best) (begin (set! best d) (set! tgt u))))))
+              (b-alive-units))
+    tgt))
+
+(define (b-ai-act-one a enemy-side)
+  (let ((tgt (b-ai-target-of a enemy-side)))
+    (if (not tgt) #f
+        (if (and (b-los? (table-get a "x" 0) (table-get a "y" 0)
+                         (table-get tgt "x" 0) (table-get tgt "y" 0))
+                 (>= (table-get a "tu" 0) 18))
+            (begin (b-shoot! a tgt) #t)
+            (let* ((dx (- (table-get tgt "x" 0) (table-get a "x" 0)))
+                   (dy (- (table-get tgt "y" 0) (table-get a "y" 0)))
+                   (mx (if (> (abs dx) (abs dy)) (if (> dx 0) 1 -1) 0))
+                   (my (if (= mx 0) (if (> dy 0) 1 -1) 0))
+                   (nx (+ (table-get a "x" 0) mx))
+                   (ny (+ (table-get a "y" 0) my)))
+              (if (and (not (b-wall? nx ny)) (not (b-unit-at nx ny)))
+                  (begin
+                    (table-set! a "x" nx)
+                    (table-set! a "y" ny)
+                    (table-set! a "tu" (- (table-get a "tu" 0) 4))
+                    #t)
+                  #f))))))
+
+(define (b-ai-side! side enemy-side)
+  (let ((units (filter (lambda (u) (eq? (table-get u "side" 'x) side)) (b-alive-units))))
+    (for-each
+     (lambda (a)
+       (let ((steps 0) (acted #t))
+         (while (and acted (< steps 10) (>= (table-get a "tu" 0) 4))
+           (set! acted (b-ai-act-one a enemy-side))
+           (set! steps (+ steps 1)))))
+     units)))
+
+(define (b-auto-xcom!) (b-ai-side! 'xcom 'alien))
+
+(define (b-auto-battle! max-turns)
+  ;; прогон боя без игрока: обе стороны ИИ, до результата
+  (let ((t 0))
+    (while (and (not *b-over*) (< t max-turns))
+      (b-auto-xcom!)
+      (b-check-end!)
+      (if (not *b-over*) (battle-end-turn!))
+      (set! t (+ t 1)))
+    *b-over*))
+
+;; ——— инварианты боя ———
+(define (battle-check)
+  (let ((fails 0) (hp-ok #t) (tu-ok #t) (pos-ok #t))
+    (for-each
+     (lambda (u)
+       (let ((hp (table-get u "hp" 0)) (tu (table-get u "tu" 0))
+             (x (table-get u "x" 0)) (y (table-get u "y" 0)))
+         (if (> hp (table-get u "maxhp" 0)) (set! hp-ok #f))
+         (if (or (< tu 0) (> tu (table-get u "maxtu" 0))) (set! tu-ok #f))
+         (if (or (< x 0) (>= x *b-w*) (< y 0) (>= y *b-h*)) (set! pos-ok #f))))
+     *b-units*)
+    (if hp-ok #f (set! fails (+ fails 1)))
+    (if tu-ok #f (set! fails (+ fails 1)))
+    (if pos-ok #f (set! fails (+ fails 1)))
+    fails))

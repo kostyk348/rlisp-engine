@@ -2,6 +2,12 @@
 ;; Обёртка над сырыми событиями input-poll: хранит состояние между кадрами.
 
 (define *keys* (make-table))         ; клавиша → #t (держится) / #f (отпущена)
+;; ——— мышь (приходит из WASM-фасада; в нативном режиме событий нет) ———
+(define *mx* 0.0)
+(define *my* 0.0)
+(define *mdown* #f)
+(define *mclick* #f)                 ; клик в этом кадре
+(define *mbtn* 0)
 (define *keys-pressed* (make-table)) ; клавиша → #t в кадре нажатия
 
 (define (process-events events)
@@ -13,6 +19,19 @@
                      (table-set! *keys-pressed* key #t)))
              ((eq? kind 'key-up)
               (table-set! *keys* key #f))
+             ((eq? kind 'mouse-move)
+              (set! *mx* (cadr ev))
+              (set! *my* (caddr ev)))
+             ((eq? kind 'mouse-down)
+              (begin (set! *mx* (cadr ev))
+                     (set! *my* (caddr ev))
+                     (set! *mdown* #t)
+                     (set! *mclick* #t)
+                     (set! *mbtn* (nth ev 3))))
+             ((eq? kind 'mouse-up)
+              (begin (set! *mx* (cadr ev))
+                     (set! *my* (caddr ev))
+                     (set! *mdown* #f)))
              (else #f))))
    events))
 
@@ -31,4 +50,11 @@
 
 ;; вызывается ядром после draw() каждый кадр
 (define (frame-end)
-  (table-clear! *keys-pressed*))
+  (table-clear! *keys-pressed*)
+  (set! *mclick* #f))
+
+;; ——— доступ к мыши из сцен ———
+(define (mouse-x) *mx*)
+(define (mouse-y) *my*)
+(define (mouse-down?) *mdown*)
+(define (mouse-clicked?) *mclick*)

@@ -1,0 +1,945 @@
+;; geoscape.lisp — ГЕЙОСКЕЙП X-COM на rlisp-engine
+;;
+;; Что на экране: карта мира (Natural Earth, public domain), зоны стран OpenXcom,
+;; метки стран по удовлетворённости, НЛО пришельцев, база X-COM, панель совета,
+;; журнал событий, скорость времени.
+;;
+;; Модель мира — assets/lisp/world/world_ox.lisp (правила из настоящих .rul OpenXcom).
+;; Управление: TAB — выбор страны, S — шпионаж, I — перехват, F — подкуп фракции,
+;;             G — торговый пакт с выбранной страной, SPACE — пауза, 1/2/3 — скорость.
+
+(load "assets/lisp/core.lisp")
+(load "assets/lisp/font.lisp")
+(load "assets/lisp/graphics.lisp")
+(load "assets/lisp/textures.lisp")
+(load "assets/lisp/input.lisp")
+(load "assets/lisp/world/world_ox.lisp")
+
+;; ─────────────────────────── состояние экрана ───────────────────────────
+
+(define *map-tex* 0)
+(define *pan* 0.0)
+(define *sel* 0)
+(define *paused* #f)
+(define *days-per-sec* 1.0)
+(define *accum* 0.0)
+(define *frame* 0)
+(define *last-input-frame* 0)
+(define *screen* 'geo)          ;; 'geo | research | agencies | base | battle | manuf | paedia | roster
+(define *rsel* 0)
+(define *rscroll* 0)
+(define *rfilter* 'avail)       ;; 'avail | 'all
+(define *toast* "")
+(define *toast-until* 0)
+(define *seed* 20261201)
+
+(window-create 320 240 "X-COM :: rlisp-engine")
+(set! *screen-w* 320)
+(set! *screen-h* 240)
+
+(define (set-toast! text)
+  (set! *toast* text)
+  (set! *toast-until* (+ *frame* 90)))
+
+;; ─────────────────────────── проекция ───────────────────────────
+
+;; OpenXcom: lon 0..360, lat отрицательный = север. Карта: 320x160, север вверху.
+(define (lon->x lon)
+  (mod (+ (* (/ (+ lon 180.0) 360.0) 320.0) (- 320.0 *pan*)) 320.0))
+(define (lat->y lat)
+  (* (/ (+ 90.0 (+ 0.0 lat)) 180.0) 160.0))
+
+(define *rlist-cache* '())
+(define *rlist-key* "")
+
+(define (research-list)
+  ;; кэш: пересчёт только при смене фильтра или числа открытий
+  (let ((key (string-append (if (eq? *rfilter* 'avail) "a" "b")
+                            (number->string (stat "research_done")))))
+    (if (string=? key *rlist-key*)
+        *rlist-cache*
+        (let ((out '()))
+          (for-each
+           (lambda (name)
+             (if (or (eq? *rfilter* 'all) (research-available? name))
+                 (set! out (cons name out))))
+           *research-names*)
+          (set! *rlist-cache* (reverse out))
+          (set! *rlist-key* key)
+          *rlist-cache*))))
+
+(define (research-row-name name)
+  (table-get *research-disp* name name))
+
+(define (country-selected)
+  (let ((n (length *countries*)))
+    (if (= n 0) #f (nth *countries* (mod *sel* n)))))
+
+(define (str-cut s n)
+  (if (<= (string-length s) n) s
+      (let ((out "") (i 0))
+        (while (< i n)
+          (set! out (string-append out (string-at s i)))
+          (set! i (+ i 1)))
+        out)))
+
+(define (id-upper c)
+  (let* ((s (table-get c "id" "?")) (out "") (i 0))
+    (while (< i (string-length s))
+      (set! out (string-append out (upcase-char (string-at s i))))
+      (set! i (+ i 1)))
+    out))
+
+(define (upcase-char ch)
+  (cond ((string=? ch "a") "A") ((string=? ch "b") "B") ((string=? ch "c") "C")
+        ((string=? ch "d") "D") ((string=? ch "e") "E") ((string=? ch "f") "F")
+        ((string=? ch "g") "G") ((string=? ch "h") "H") ((string=? ch "i") "I")
+        ((string=? ch "j") "J") ((string=? ch "k") "K") ((string=? ch "l") "L")
+        ((string=? ch "m") "M") ((string=? ch "n") "N") ((string=? ch "o") "O")
+        ((string=? ch "p") "P") ((string=? ch "q") "Q") ((string=? ch "r") "R")
+        ((string=? ch "s") "S") ((string=? ch "t") "T") ((string=? ch "u") "U")
+        ((string=? ch "v") "V") ((string=? ch "w") "W") ((string=? ch "x") "X")
+        ((string=? ch "y") "Y") ((string=? ch "z") "Z") ((string=? ch "_") " ")
+        (else ch)))
+
+(define (fmtk v) (number->string (floor (/ (+ 0.0 v) 1000.0))))
+
+(define (date-string)
+  (let* ((d *day*)
+         (y (+ 2026 (floor (/ d 360.0))))
+         (rest (mod d 360))
+         (m (+ 1 (floor (/ rest 30.0))))
+         (day (+ 1 (mod rest 30))))
+    (string-append (number->string y) "-"
+                   (if (< m 10) "0" "") (number->string m) "-"
+                   (if (< day 10) "0" "") (number->string day))))
+
+;; ─────────────────────────── инициализация мира ───────────────────────────
+
+(ox-world-new *seed*)
+(set! *map-tex* (texture-load "assets/geoscape/map.png"))
+(set-toast! (string-append "МИР ЗАГРУЖЕН " (number->string (length *countries*)) " СТРАН"))
+
+
+;; ─────────────────────────── мышь ───────────────────────────
+
+;; ближайшая метка страны в радиусе 14 px (карта 320x160)
+(define (country-at mx my)
+  (let ((best #f) (bd 14.0))
+    (each-country
+     (lambda (c)
+       (let* ((cx (lon->x (table-get c "lon" 0.0)))
+              (cy (lat->y (table-get c "lat" 0.0)))
+              (d (+ (abs (- cx mx)) (abs (- cy my)))))
+         (if (< d bd)
+             (begin (set! bd d) (set! best c))))))
+    best))
+
+(define (in-rect? mx my x y w h)
+  (and (>= mx x) (< mx (+ x w)) (>= my y) (< my (+ y h))))
+
+(define (handle-click!)
+  (let ((mx (mouse-x)) (my (mouse-y)))
+    (cond
+     ;; личный состав: кнопка найма
+     ((eq? *screen* 'roster)
+      (if (in-rect? mx my 8 186 130 14)
+          (set-toast! (roster-hire!))
+          #f))
+     ;; производство: строка списка / кнопка СТРОИТЬ
+     ((eq? *screen* 'manuf)
+      (cond
+       ((and (>= mx 2) (< mx 202) (>= my 25) (< my 170))
+        (set! *m-sel* (clamp (floor (/ (- my 26) 8)) 0 (- (length *mids*) 1))))
+       ((in-rect? mx my 208 184 108 14)
+        (set-toast! (manuf-start! (nth *mids* *m-sel*) 1)))
+       (else #f)))
+     ;; UFOpaedia: выбор статьи
+     ((eq? *screen* 'paedia)
+      (if (and (>= mx 2) (< mx 152) (>= my 19) (< my 100))
+          (set! *p-sel* (clamp (floor (/ (- my 20) 9)) 0 8))
+          #f))
+     ;; экран боя: юнит/клетка/кнопка конца хода
+     ((eq? *screen* 'battle)
+      (cond
+       ((in-rect? mx my 204 190 110 14)
+        (battle-end-turn!))
+       ((and (>= mx 8) (< mx 200) (>= my 24) (< my 216))
+        (let* ((gx (floor (/ (- mx 8) 16)))
+               (gy (floor (/ (- my 24) 16)))
+               (u (b-unit-at gx gy))
+               (sel (nth *b-units* *b-sel*)))
+          (cond
+           ((and u (eq? (table-get u "side" 'x) 'xcom))
+            (let ((i 0))
+              (for-each (lambda (v) (if (eq? v u) (set! *b-sel* i)) (set! i (+ i 1)))
+                        *b-units*)))
+           ((and u sel)
+            (set-toast! (b-shoot! sel u)))
+           (sel
+            (let ((dx (- gx (table-get sel "x" 0)))
+                  (dy (- gy (table-get sel "y" 0))))
+              (if (and (<= (abs dx) 1) (<= (abs dy) 1))
+                  (set-toast! (b-move! sel dx dy))
+                  (set-toast! "ТОЛЬКО НА КЛЕТКУ РЯДОМ")))))
+          (b-check-end!)))
+       (else #f)))
+     ;; экран базы: клетка сетки, строка каталога, кнопки
+     ((eq? *screen* 'base)
+      (cond
+       ((and (>= mx 8) (< mx 128) (>= my 22) (< my 142))
+        (set! *base-cursor* (+ (* (floor (/ (- my 22) 20)) 6)
+                               (floor (/ (- mx 8) 20)))))
+       ((and (>= mx 134) (< mx 318) (>= my 18)
+             (< my (+ 26 (* 8 (length *fac-ids*)))))
+        (set! *base-build-i* (clamp (floor (/ (- my 26) 8)) 0 (- (length *fac-ids*) 1))))
+       ((in-rect? mx my 136 196 84 12)
+        (set-toast! (base-build! *base-cursor* (nth *fac-ids* *base-build-i*))))
+       ((in-rect? mx my 226 196 92 12)
+        (set-toast! (base-demolish! *base-cursor*)))
+       (else #f)))
+     ((eq? *screen* 'agencies) #f)
+     ;; экран исследований: клик по строке выбирает тему
+     ((eq? *screen* 'research)
+      (if (and (>= my 18) (< my 178))
+          (let* ((i (floor (/ (- my 18) 8)))
+                 (lst (research-list))
+                 (n (length lst)))
+            (if (< (+ *rscroll* i) n)
+                (set! *rsel* (+ *rscroll* i))
+                #f))
+          #f))
+     ;; кнопки нижней панели
+     ((and (>= my 206) (< my 218))
+      (cond
+       ((in-rect? mx my 3 206 58 12)
+        (set! *sel* (mod (+ *sel* 1) (length *countries*))))
+       ((in-rect? mx my 64 206 58 12)
+        (set-toast! (xcom! 'spy (table-get (country-selected) "id" "usa"))))
+       ((in-rect? mx my 125 206 58 12)
+        (set-toast! (xcom! 'intercept)))
+       ((in-rect? mx my 186 206 58 12)
+        (set-toast! (xcom! 'fund-faction (table-get (country-selected) "id" "usa") 50.0)))
+       ((in-rect? mx my 247 206 58 12)
+        (set-toast! (xcom! 'trade-deal "usa" (table-get (country-selected) "id" "usa"))))
+       (else #f)))
+     ;; карта: клик по стране
+     ((< my 160)
+      (let ((c (country-at mx my)))
+        (if c
+            (begin
+              (set! *sel* (table-get c "i" 0))
+              (set-toast! (string-append "ВЫБРАНО: " (id-upper c)))))))
+     (else #f))))
+
+(define (update dt)
+  ;; hot-reload пересобирает окружение и обнуляет мир: пересоздаём, иначе
+  ;; мод на пустом списке стран = деление на ноль (кадр 435 в прогоне)
+  (if (or (not (defined? '*countries*)) (= (length *countries*) 0))
+      (begin
+        (ox-world-new *seed*)
+        (set! *sel* 0)
+        (set! *screen* 'geo)
+        (set! *map-tex* (texture-load "assets/geoscape/map.png"))
+        (set-toast! (string-append "МИР ГОТОВ: " (number->string (length *countries*)) " СТРАН"))))
+  (poll-input)
+  (if (mouse-clicked?) (handle-click!) #f)
+  (set! *frame* (+ *frame* 1))
+  ;; экран исследований
+  (if (and (eq? *screen* 'roster) (key-pressed? "h"))
+      (set-toast! (roster-hire!))
+      #f)
+  (if (key-pressed? "m")
+      (begin
+        (set! *screen* (if (eq? *screen* 'manuf) 'geo 'manuf))
+        (set! *last-input-frame* *frame*)
+        (set-toast! (if (eq? *screen* 'manuf) "ПРОИЗВОДСТВО" "КАРТА МИРА"))))
+  (if (key-pressed? "p")
+      (begin
+        (set! *screen* (if (eq? *screen* 'roster) 'geo 'roster))
+        (set! *last-input-frame* *frame*)
+        (set-toast! (if (eq? *screen* 'roster) "ЛИЧНЫЙ СОСТАВ" "КАРТА МИРА"))))
+  (if (key-pressed? "u")
+      (begin
+        (set! *screen* (if (eq? *screen* 'paedia) 'geo 'paedia))
+        (set! *last-input-frame* *frame*)
+        (set-toast! (if (eq? *screen* 'paedia) "UFOPAEDIA" "КАРТА МИРА"))))
+  (if (key-pressed? "t")
+      (begin
+        (if (not (eq? *screen* 'battle))
+            (begin (battle-load-art!) (battle-new *day*) (set! *b-sel* 0)))
+        (set! *screen* (if (eq? *screen* 'battle) 'geo 'battle))
+        (set! *last-input-frame* *frame*)
+        (set-toast! (if (eq? *screen* 'battle) "БОЙ" "КАРТА МИРА"))))
+  (if (and (eq? *screen* 'battle) (key-pressed? "space"))
+      (battle-end-turn!)
+      #f)
+  (if (key-pressed? "b")
+      (begin
+        (set! *screen* (if (eq? *screen* 'base) 'geo 'base))
+        (set! *last-input-frame* *frame*)
+        (set-toast! (if (eq? *screen* 'base) "БАЗА" "КАРТА МИРА"))))
+  (if (key-pressed? "x")
+      (if (eq? *screen* 'base)
+          (set-toast! (base-demolish! *base-cursor*))
+          #f))
+  (if (key-pressed? "o")
+      (begin
+        (set! *screen* (if (eq? *screen* 'agencies) 'geo 'agencies))
+        (set! *last-input-frame* *frame*)
+        (set-toast! (if (eq? *screen* 'agencies) "АГЕНТСТВА" "КАРТА МИРА"))))
+  (if (key-pressed? "r")
+      (begin
+        (set! *screen* (if (eq? *screen* 'geo) 'research 'geo))
+        (set! *last-input-frame* *frame*)
+        (set-toast! (if (eq? *screen* 'research) "ИССЛЕДОВАНИЯ" "КАРТА МИРА"))))
+  (if (eq? *screen* 'research)
+      (begin
+        (if (key-pressed? "w")
+            (begin (set! *rsel* (max 0 (- *rsel* 1))) (set! *last-input-frame* *frame*)))
+        (if (key-pressed? "s")
+            (begin (set! *rsel* (+ *rsel* 1)) (set! *last-input-frame* *frame*)))
+        (if (key-pressed? "a")
+            (begin (set! *rfilter* (if (eq? *rfilter* 'avail) 'all 'avail))
+                   (set! *rsel* 0) (set! *last-input-frame* *frame*)))
+        (if (key-pressed? "enter")
+            (let ((lst (research-list)))
+              (if (> (length lst) 0)
+                  (set-toast! (string-append "СТАРТ: "
+                                             (xcom! 'research (nth lst (mod *rsel* (length lst))))))))
+            #f))
+      #f)
+  (if (key-pressed? "tab")
+      (begin (set! *sel* (mod (+ *sel* 1) (length *countries*)))
+             (set! *last-input-frame* *frame*)))
+  (if (key-pressed? "space")
+      (begin (set! *paused* (not *paused*))
+             (set! *last-input-frame* *frame*)
+             (set-toast! (if *paused* "ПАУЗА" "ВРЕМЯ ИДЁТ"))))
+  (if (key-pressed? "1") (begin (set! *days-per-sec* 1.0) (set-toast! "СКОРОСТЬ 1 ДЕНЬ В СЕК")))
+  (if (key-pressed? "2") (begin (set! *days-per-sec* 3.0) (set-toast! "СКОРОСТЬ 3 ДНЯ В СЕК")))
+  (if (key-pressed? "3") (begin (set! *days-per-sec* 7.0) (set-toast! "СКОРОСТЬ 7 ДНЕЙ В СЕК")))
+  (if (key-pressed? "a") (set! *pan* (mod (+ *pan* 8.0) 320.0)))
+  (if (key-pressed? "d") (set! *pan* (mod (+ *pan* 312.0) 320.0)))
+  (if (key-pressed? "s")
+      (begin (set-toast! (string-append "ШПИОНАЖ: " (xcom! 'spy (table-get (country-selected) "id" "usa"))))
+             (set! *last-input-frame* *frame*)))
+  (if (key-pressed? "i")
+      (begin (set-toast! (string-append "ПЕРЕХВАТ: " (xcom! 'intercept)))
+             (set! *last-input-frame* *frame*)))
+  (if (key-pressed? "f")
+      (begin (set-toast! (string-append "ФРАКЦИЯ: " (xcom! 'fund-faction (table-get (country-selected) "id" "usa") 50.0)))
+             (set! *last-input-frame* *frame*)))
+  (if (key-pressed? "g")
+      (begin (set-toast! (string-append "ПАКТ: " (xcom! 'trade-deal "usa" (table-get (country-selected) "id" "usa"))))
+             (set! *last-input-frame* *frame*)))
+  ;; авто-демонстрация для записи кадров: без ввода выбор сам переключается
+  (if (> (- *frame* *last-input-frame*) 240)
+      (begin
+        (if (= (mod *frame* 90) 0)
+            (set! *sel* (mod (+ *sel* 1) (length *countries*))))
+        (if (= (mod *frame* 420) 0)
+            (begin
+              (set! *screen* (cond ((eq? *screen* 'geo) 'research)
+                                   ((eq? *screen* 'research) 'agencies)
+                                   ((eq? *screen* 'agencies) 'base)
+                                   (else 'geo)))
+              (set-toast! (cond ((eq? *screen* 'research) "ИССЛЕДОВАНИЯ")
+                                ((eq? *screen* 'agencies) "АГЕНТСТВА")
+                                ((eq? *screen* 'base) "БАЗА")
+                                (else "КАРТА МИРА")))))
+        (if (and (eq? *screen* 'research) (= (mod *frame* 45) 0))
+            (set! *rsel* (+ *rsel* 1)))))
+  ;; время
+  (if (not *paused*)
+      (begin
+        (set! *accum* (+ *accum* (* dt *days-per-sec*)))
+        ;; бюджет на кадр: 8 мс; день идёт шагами, такт не проваливает кадр
+        (let ((guard 0))
+          (while (and (>= *accum* 1.0) (< guard 2))
+            (if (w-tick-step!) (set! *accum* (- *accum* 1.0)) #f)
+            (set! guard (+ guard 1)))))))
+
+;; ─────────────────────────── рисование ───────────────────────────
+
+(define (draw-map)
+  ;; карта с гориз. прокруткой: два блита для заворота через 180-й меридиан
+  (gpu-blit-tex *map-tex* (- 0.0 *pan*) 0 0.5)
+  (gpu-blit-tex *map-tex* (- 320.0 *pan*) 0 0.5)
+  ;; затемнение полюсов
+  (gpu-fill-rect-a 0 0 320 10 0.0 0.0 0.05 0.55)
+  (gpu-fill-rect-a 0 150 320 10 0.0 0.0 0.05 0.55)
+  ;; ночная сторона: полоса, ползущая по карте с ходом времени
+  (let ((nx (mod (+ (* *day* 10) 40) 320)))
+    (gpu-fill-rect-a nx 0 60 160 0.0 0.0 0.10 0.35)
+    (gpu-fill-rect-a (+ nx 60) 0 12 160 0.0 0.0 0.10 0.20))
+  ;; заголовок
+  (gpu-fill-rect 3 3 60 13 0.02 0.06 0.10)
+  (gpu-fill-rect 3 3 60 1 0.20 0.55 0.75)
+  (draw-text "X-COM" 6 7 2 (list 0.45 0.90 1.0)))
+
+(define (draw-ufos)
+  (for-each
+   (lambda (u)
+     (let ((x (lon->x (nth u 6)))
+           (y (lat->y (nth u 7))))
+       (gpu-fill-rect x y 3 3 1.0 0.25 0.2)
+       (gpu-fill-rect (- x 1) (+ y 1) 5 1 1.0 0.55 0.35)
+       (gpu-fill-rect (+ x 1) (- y 1) 1 5 1.0 0.55 0.35)))
+   *ufos*))
+
+(define (sat-color c)
+  (cond ((= (table-get c "satisfaction" 2) 3) (list 0.45 0.95 0.45))
+        ((= (table-get c "satisfaction" 2) 2) (list 0.80 0.85 0.45))
+        (else (list 0.95 0.40 0.35))))
+
+(define (draw-countries)
+  (let ((sel (country-selected)))
+    (for-each
+     (lambda (c)
+       (let* ((x (lon->x (table-get c "lon" 0.0)))
+              (y (lat->y (table-get c "lat" 0.0)))
+              (col (sat-color c))
+              (big (if (> (table-get c "fundingBase" 100) 250) 3 2)))
+         (gpu-fill-rect (- x 1) (- y 1) big big (car col) (cadr col) (caddr col))
+         (if (eq? c sel)
+             (begin
+               (gpu-fill-rect (- x 4) (- y 4) 8 1 1.0 1.0 1.0)
+               (gpu-fill-rect (- x 4) (+ y 3) 8 1 1.0 1.0 1.0)
+               (gpu-fill-rect (- x 4) (- y 4) 1 8 1.0 1.0 1.0)
+               (gpu-fill-rect (+ x 3) (- y 4) 1 8 1.0 1.0 1.0)))))
+     *countries*)))
+
+(define (draw-base)
+  ;; база X-COM — в США (как стартовая база OpenXcom)
+  (let* ((c (cid "usa"))
+         (x (lon->x (table-get c "lon" 0.0)))
+         (y (lat->y (table-get c "lat" 0.0))))
+    (gpu-fill-rect (- x 3) (- y 3) 7 7 0.15 0.85 1.0)
+    (gpu-fill-rect (- x 2) (- y 2) 5 5 0.05 0.15 0.25)
+    (gpu-fill-rect (- x 1) (- y 1) 3 3 0.55 0.95 1.0)))
+
+(define (draw-threat-bar x y w)
+  (let ((level (fclamp (/ (avg-alien) 100.0) 0.0 1.0))
+        (cells 20))
+    (dotimes (i cells)
+      (let ((on (< (/ (+ i 1) (+ 0.0 cells)) level)))
+        (gpu-fill-rect (+ x (* i 4)) y 3 4
+                       (if on 0.95 0.15) (if on 0.35 0.18) (if on 0.25 0.10))))))
+
+(define (avg-alien)
+  (let ((s 0.0) (n 0))
+    (for-each (lambda (c) (set! s (+ s (table-get c "alien" 5.0))) (set! n (+ n 1))) *countries*)
+    (if (= n 0) 0.0 (/ s (+ 0.0 n)))))
+
+(define (draw-panel)
+  (let ((sel (country-selected)) (y 160))
+    (gpu-fill-rect 0 y 320 78 0.04 0.05 0.09)
+    (gpu-fill-rect 0 y 320 1 0.20 0.55 0.75)
+    (if (not sel)
+        (begin
+          (draw-text "МИР НЕ ЗАГРУЖЕН" 3 (+ y 6) 1 (list 1.0 0.6 0.4))
+          (draw-text "ИДЁТ ПЕРЕСОЗДАНИЕ" 3 (+ y 14) 1 (list 0.8 0.8 0.6)))
+        (begin
+          ;; строка 1: дата, бюджет, НЛО
+          (draw-text (string-append "XCOM " (date-string)
+                                    "  FUND " (number->string (floor (table-get *xcom* "treasury" 0.0))) "K"
+                                    "  IN " (number->string (floor (table-get *xcom* "income" 0.0))) "K/MO")
+                     3 (+ y 3) 1 (list 0.65 0.90 1.0))
+          (draw-text (string-append "UFO " (number->string (length *ufos*))
+                                    "  SHOT " (number->string (stat "ufo_shot_by_country"))
+                                    "  MISS " (number->string (stat "ufo_completed")))
+                     3 (+ y 11) 1 (list 0.75 0.80 0.55))
+          (draw-threat-bar 250 (+ y 10) 20)
+          (draw-text (string-append "SELECT: " (id-upper sel))
+                     3 (+ y 22) 1 (list 1.0 1.0 0.55))
+          (draw-text (if *paused* "PAUSED" (string-append "TIME " (number->string (floor *days-per-sec*)) " DAY/S"))
+                     250 (+ y 22) 1 (if *paused* (list 1.0 0.6 0.3) (list 0.45 0.85 0.55)))
+          (draw-text (string-append "FUND " (number->string (floor (/ (table-get sel "funding" 0) 1000.0))) "K"
+                                    "  TECH " (number->string (floor (table-get sel "tech" 1.0)))
+                                    "  INT " (number->string (table-get sel "interceptors" 1)))
+                     3 (+ y 30) 1 (list 0.85 0.90 0.85))
+          (draw-text (string-append "KILL " (number->string (table-get sel "ufoShot" 0))
+                                    "/" (number->string (table-get sel "ufoSeen" 0))
+                                    "  STAB " (number->string (floor (table-get sel "stability" 50.0)))
+                                    "  ALIEN " (number->string (floor (table-get sel "alien" 5.0))))
+                     112 (+ y 30) 1 (list 0.85 0.90 0.85))
+          (let ((us (cid "usa")))
+            (draw-text (string-append "REL USA " (number->string (floor (rel sel us)))
+                                      "  TRADE " (fmtk (table-get sel "tradeVol" 0.0))
+                                      "  SPIES " (number->string (floor (table-get sel "spies" 20.0))))
+                       3 (+ y 38) 1 (list 0.70 0.80 0.70)))
+          ;; кнопки (мышь: WASM-фасад; клавиши работают и нативно)
+          (for-each
+           (lambda (b)
+             (let ((bx (car b)) (label (cadr b)))
+               (gpu-fill-rect bx (+ y 46) 58 12 0.10 0.16 0.24)
+               (gpu-fill-rect bx (+ y 46) 58 1 0.28 0.52 0.70)
+               (draw-text label (+ bx 3) (+ y 50) 1 (list 0.75 0.88 0.95))))
+           (list (list 3 "TAB SELECT") (list 64 "S SPY") (list 125 "I INTERCEPT")
+                 (list 186 "F FACTION") (list 247 "G PACT")))
+          (draw-text "SPACE PAUSE  1 2 3 SPEED  A D PAN MAP  R RESEARCH"
+                     3 (+ y 62) 1 (list 0.55 0.65 0.80))))))
+
+(define (draw-toast)
+  (if (and (eq? *screen* 'geo) (< *frame* *toast-until*))
+      (begin
+        (gpu-fill-rect-a 4 132 312 12 0.0 0.0 0.0 0.65)
+        (gpu-fill-rect 4 132 3 12 0.95 0.75 0.25)
+        (draw-text (str-cut *toast* 36) 10 135 1 (list 1.0 0.95 0.7)))))
+
+(define (draw-log)
+  ;; одна последняя строка журнала — нижняя строка панели
+  (if (not (null? *log*))
+      (let* ((e (car *log*))
+             (txt (string-append "Д" (number->string (car e)) " " (cadr e))))
+        (draw-text (str-cut txt 76)
+                   3 230 1 (list 0.95 0.90 0.70)))))
+
+
+;; ─────────────────────────── экран исследований ───────────────────────────
+
+(define (draw-progress-bar x y w frac)
+  (gpu-fill-rect x y w 5 0.10 0.13 0.18)
+  (let ((fill (floor (* w (fclamp frac 0.0 1.0)))))
+    (gpu-fill-rect x y fill 5 0.25 0.75 0.55))
+  (gpu-fill-rect x y w 1 0.30 0.55 0.70))
+
+(define (draw-research)
+  (gpu-clear 0.03 0.04 0.07)
+  ;; заголовок
+  (gpu-fill-rect 0 0 320 14 0.05 0.08 0.13)
+  (gpu-fill-rect 0 14 320 1 0.20 0.55 0.75)
+  (draw-text "X-COM RESEARCH" 4 4 1 (list 0.55 0.92 1.0))
+  (draw-text (string-append "LABS " (number->string (table-get *xcom* "labs" 3))
+                            "  RP " (number->string (floor (table-get *xcom* "rp" 0.0)))
+                            "  DONE " (number->string (stat "research_done")))
+             150 4 1 (list 0.75 0.85 0.70))
+  ;; список
+  (let* ((lst (research-list))
+         (n (length lst))
+         (rows 20)
+         (sel (if (> n 0) (mod *rsel* n) 0)))
+    (set! *rsel* sel)
+    (set! *rscroll* (max 0 (- sel (min (- rows 1) sel))))
+    (let ((i 0))
+      (while (and (< i rows) (< (+ *rscroll* i) n))
+        (let* ((name (nth lst (+ *rscroll* i)))
+               (def (research-def name))
+               (y (+ 18 (* i 8)))
+               (active (= (+ *rscroll* i) sel)))
+          (if active (gpu-fill-rect 2 y 316 7 0.10 0.18 0.28) #f)
+          (gpu-fill-rect 3 (+ y 3) 2 2
+                         (if active 1.0 0.35) (if active 0.85 0.45) (if active 0.35 0.40))
+          (draw-text (research-row-name name) 9 y 1
+                     (if active (list 1.0 0.95 0.55) (list 0.75 0.82 0.88)))
+          (draw-text (number->string (nth def 1)) 176 y 1 (list 0.60 0.75 0.65))
+          (draw-text (if (research-done? name) "DONE"
+                         (if (research-deps-met? name) "OPEN" "LOCK"))
+                     210 y 1
+                     (cond ((research-done? name) (list 0.45 0.90 0.50))
+                           ((research-deps-met? name) (list 0.85 0.85 0.45))
+                           (else (list 0.55 0.45 0.45))))
+          (draw-text (number->string (nth def 2)) 262 y 1 (list 0.50 0.60 0.70)))
+        (set! i (+ i 1))))
+    ;; детали выбранного
+    (gpu-fill-rect 0 190 320 50 0.04 0.05 0.09)
+    (gpu-fill-rect 0 190 320 1 0.20 0.55 0.75)
+    (if (> n 0)
+        (let* ((name (nth lst sel))
+               (def (research-def name))
+               (topic (table-get *xcom* "topic" "")))
+          (draw-text (string-append "TOPIC " (research-row-name name)
+                                    "  COST " (number->string (nth def 1))
+                                    "  PTS " (number->string (nth def 2)))
+                     4 194 1 (list 1.0 0.90 0.60))
+          (draw-text (string-append "DEPS " (if (research-deps-met? name) "OK" "NOT MET")
+                                    "  ITEM " (if (nth def 4) "YES" "NO")
+                                    "  COST/DAY "
+                                    (number->string (floor (* 1.5 (+ 0.0 (table-get *xcom* "labs" 3))))))
+                     4 202 1 (list 0.70 0.80 0.75))
+          (draw-text (if (string=? topic "") "TOPIC: NONE"
+                         (string-append "IN WORK: " (research-row-name topic)))
+                     4 210 1 (list 0.55 0.85 0.95))
+          (draw-progress-bar 4 220 200
+                             (if (string=? topic "") 0.0
+                                 (/ (table-get *xcom* "rp" 0.0)
+                                    (+ 1.0 (nth (research-def topic) 1))))))
+        (draw-text "НЕТ ТЕМ ПО ФИЛЬТРУ" 4 200 1 (list 0.9 0.5 0.4)))
+    (draw-text (string-append "A FILTER: " (if (eq? *rfilter* 'avail) "OPEN ONLY" "ALL")
+                              "   W S SELECT   ENTER START   R MAP")
+               4 228 1 (list 0.55 0.65 0.80))))
+
+
+;; ─────────────────────────── экран агентств ───────────────────────────
+
+(define (agencies-live-pool)
+  (let ((p 0.0))
+    (each-country (lambda (c) (set! p (+ p (/ (table-get c "funding" 0) 1000.0)))))
+    p))
+
+(define (agencies-live-total)
+  (let ((t 0.0))
+    (each-agency (lambda (a) (set! t (+ t (+ 5.0 (table-get a "score" 0))))))
+    t))
+
+(define (draw-agencies)
+  (gpu-clear 0.03 0.04 0.07)
+  (gpu-fill-rect 0 0 320 14 0.05 0.08 0.13)
+  (gpu-fill-rect 0 14 320 1 0.20 0.55 0.75)
+  (draw-text "СОВЕТ: ПАРАЛЛЕЛЬНЫЕ ОРГАНИЗАЦИИ" 4 4 1 (list 0.55 0.92 1.0))
+  (draw-text (string-append "ПУЛ " (number->string (floor (agencies-live-pool))) "K/МЕС")
+             210 4 1 (list 0.75 0.85 0.70))
+  (draw-text "АГЕНТСТВО   ОЧКИ  ДОЛЯ  КАЗНА  ПЕРЕХВАТЫ" 4 20 1 (list 0.70 0.75 0.60))
+  (let ((i 0))
+    (each-agency
+     (lambda (a)
+       (let ((y (+ 30 (* i 12))))
+         (gpu-fill-rect 3 y 314 10 0.06 0.09 0.14)
+         (draw-text (table-get a "name" "") 7 (+ y 3) 1 (list 1.0 0.92 0.55))
+         (draw-text (number->string (table-get a "score" 0)) 90 (+ y 3) 1 (list 0.80 0.85 0.95))
+         (draw-text (string-append
+                     (number->string
+                      (floor (* 100.0 (/ (+ 5.0 (table-get a "score" 0)) (agencies-live-total)))))
+                     "P")
+                    125 (+ y 3) 1 (list 0.60 0.90 0.70))
+         (draw-text (number->string (floor (table-get a "treasury" 0.0))) 170 (+ y 3) 1 (list 0.85 0.80 0.60))
+         (draw-text (number->string (table-get a "intercepts" 0)) 250 (+ y 3) 1 (list 0.90 0.60 0.55))
+         (set! i (+ i 1)))))
+  (draw-text "СОВЕТ ПЛАТИТ ПО ОЧКАМ: СБИВАЙ, ИССЛЕДУЙ, ОПЕРЕЖАЙ" 4 88 1 (list 0.70 0.78 0.72))
+  (draw-text "ТВОИ ОЧКИ: ПЕРЕХВАТ I  ТРОФЕИ (ДЕМО)  ПАКТЫ G  РАЗВЕДКА S" 4 96 1 (list 0.55 0.65 0.80))
+  (draw-text "R ИССЛЕДОВАНИЯ   O АГЕНТСТВА   SPACE ПАУЗА" 4 226 1 (list 0.55 0.65 0.80))
+  (draw-progress-bar 4 110 200
+                     (/ (+ 5.0 (table-get *xcom* "score" 0)) (agencies-live-total)))
+  (draw-text "ДОЛЯ X-COM" 210 110 1 (list 0.60 0.75 0.65))))
+
+
+;; ─────────────────────────── экран базы ───────────────────────────
+
+(define (fac-color id)
+  (cond ((string=? id "LABORATORY") (list 0.25 0.75 0.85))
+        ((string=? id "WORKSHOP") (list 0.90 0.70 0.25))
+        ((string=? id "LIVING_QUARTERS") (list 0.45 0.80 0.45))
+        ((string=? id "ACCESS_LIFT") (list 0.35 0.55 0.95))
+        ((> (fac-radar id) 0) (list 0.70 0.50 0.90))
+        ((> (fac-defense id) 0) (list 0.90 0.40 0.40))
+        (else (list 0.55 0.58 0.62))))
+
+(define (fac-label id)
+  (str-cut id 3))
+
+(define (draw-base)
+  (gpu-clear 0.03 0.04 0.07)
+  (gpu-fill-rect 0 0 320 14 0.05 0.08 0.13)
+  (gpu-fill-rect 0 14 320 1 0.20 0.55 0.75)
+  (draw-text "БАЗА X-COM" 4 4 1 (list 0.55 0.92 1.0))
+  (draw-text (string-append "КАЗНА " (number->string (floor (table-get *xcom* "treasury" 0.0))) "K"
+                            "  СОДЕРЖ " (number->string (floor (base-upkeep-k))) "K/МЕС")
+             150 4 1 (list 0.80 0.85 0.65))
+  ;; сетка 6×6
+  (let ((i 0))
+    (while (< i 36)
+      (let* ((x (mod i 6)) (y (floor (/ i 6)))
+             (px (+ 8 (* x 20))) (py (+ 22 (* y 20)))
+             (cell (base-cell i)))
+        (if cell
+            (let* ((id (nth cell 0)) (days (nth cell 1)) (col (fac-color id)))
+              (gpu-fill-rect px py 19 19 (car col) (cadr col) (caddr col))
+              (if (= (nth cell 2) 1)
+                  (draw-text (fac-label id) (+ px 3) (+ py 7) 1 (list 0.05 0.06 0.08))
+                  #f)
+              (if (> days 0)
+                  (begin
+                    (gpu-fill-rect-a px py 19 19 0.0 0.0 0.0 0.45)
+                    (if (= (nth cell 2) 1)
+                        (draw-text (number->string days) (+ px 6) (+ py 9) 1 (list 1.0 0.85 0.4))))))
+            (gpu-fill-rect px py 19 19 0.07 0.09 0.13))
+        (if (= i *base-cursor*)
+            (begin
+              (gpu-fill-rect px py 19 1 1.0 1.0 1.0)
+              (gpu-fill-rect px (+ py 18) 19 1 1.0 1.0 1.0)
+              (gpu-fill-rect px py 1 19 1.0 1.0 1.0)
+              (gpu-fill-rect (+ px 18) py 1 19 1.0 1.0 1.0))
+            #f))
+      (set! i (+ i 1))))
+  ;; каталог построек
+  (draw-text "ПОСТРОЙКИ (ЦЕНА K / ДНЕЙ)" 136 18 1 (list 0.70 0.78 0.62))
+  (let ((j 0))
+    (for-each
+     (lambda (id)
+       (let ((y (+ 26 (* j 8))))
+         (if (= j *base-build-i*)
+             (gpu-fill-rect 134 (- y 1) 184 8 0.10 0.18 0.28)
+             #f)
+         (draw-text (str-cut id 14) 138 y 1 (list 0.78 0.86 0.92))
+         (draw-text (number->string (floor (/ (fac-cost id) 1000.0))) 240 y 1 (list 0.85 0.75 0.45))
+         (draw-text (number->string (fac-days id)) 285 y 1 (list 0.60 0.78 0.80)))
+       (set! j (+ j 1)))
+     *fac-ids*))
+  ;; кнопки
+  (gpu-fill-rect 136 196 84 12 0.10 0.20 0.16)
+  (gpu-fill-rect 136 196 84 1 0.30 0.75 0.45)
+  (draw-text "СТРОИТЬ" 144 200 1 (list 0.75 0.95 0.80))
+  (gpu-fill-rect 226 196 92 12 0.20 0.12 0.12)
+  (gpu-fill-rect 226 196 92 1 0.80 0.35 0.30)
+  (draw-text "СНЕСТИ" 240 200 1 (list 0.95 0.75 0.70))
+  ;; итоги
+  (draw-text (string-append "ЛАБ " (number->string (length (list (table-get *xcom* "labpts" 0))))
+                            " ОЧКОВ " (number->string (table-get *xcom* "labpts" 0))
+                            "  МАСТЕР " (number->string (table-get *xcom* "shoppts" 0))
+                            "  РАДАР " (number->string (table-get *xcom* "radar" 0)))
+             8 152 1 (list 0.70 0.82 0.78))
+  (draw-text (string-append "ПОСТРОЕНО " (number->string (base-cells-built))
+                            "  В СТРОЙКЕ " (number->string (base-building-count)))
+             8 160 1 (list 0.70 0.82 0.78))
+  (draw-text "МЫШЬ: КЛЕТКА / ПОСТРОЙКА / КНОПКИ   X СНЕСТИ   B КАРТА" 8 214 1 (list 0.55 0.65 0.80)))
+
+
+;; ─────────────────────────── экран боя ───────────────────────────
+
+(define (b-screen-x gx) (+ 8 (* gx 16)))
+(define (b-screen-y gy) (+ 24 (* gy 16)))
+
+(define (draw-battle)
+  (gpu-clear 0.02 0.03 0.05)
+  (gpu-fill-rect 0 0 320 14 0.06 0.05 0.05)
+  (gpu-fill-rect 0 14 320 1 0.55 0.25 0.25)
+  (draw-text "ТАКТИЧЕСКИЙ БОЙ" 4 4 1 (list 1.0 0.75 0.65))
+  (draw-text (string-append "ХОД: " (if (eq? *b-turn* 'xcom) "X-COM" "ПРИШЕЛЬЦЫ"))
+             170 4 1 (list 0.95 0.85 0.55))
+  ;; плитка
+  (let ((y 0))
+    (while (< y *b-h*)
+      (let ((x 0))
+        (while (< x *b-w*)
+          (let ((t (b-tile x y))
+                (px (b-screen-x x)) (py (b-screen-y y)))
+            (cond
+             ((= t 0) (gpu-fill-rect px py 15 15 0.10 0.12 0.15))
+             ((= t 1) (gpu-fill-rect px py 15 15 0.32 0.34 0.38))
+             (else (gpu-fill-rect px py 15 15 0.35 0.26 0.16)))
+            (gpu-fill-rect px py 15 1 0.18 0.20 0.24))
+          (set! x (+ x 1)))
+        (set! y (+ y 1)))))
+  ;; юниты спрайтами (CC0, 32x32 → 16x16)
+  (let ((i 0))
+    (for-each
+     (lambda (u)
+       (if (table-get u "alive" #f)
+           (let ((px (b-screen-x (table-get u "x" 0)))
+                 (py (b-screen-y (table-get u "y" 0)))
+                 (tex (table-get *b-tex* (table-get u "frame" 0) #f))
+                 (alien (eq? (table-get u "side" 'x) 'alien)))
+             (if tex
+                 (gpu-blit-tex tex px py 0.5
+                               (if alien (list 1.0 0.75 0.70) (list 0.80 0.95 1.0)))
+                 (gpu-fill-rect (+ px 4) (+ py 4) 8 8 0.6 0.8 1.0))
+             (if (= i *b-sel*) 
+                 (begin
+                   (gpu-fill-rect px py 15 1 1.0 1.0 0.4)
+                   (gpu-fill-rect px (+ py 14) 15 1 1.0 1.0 0.4)))
+             ;; полоска здоровья
+             (gpu-fill-rect px (+ py 13) 15 2 0.2 0.2 0.2)
+             (gpu-fill-rect px (+ py 13)
+                            (max 1 (floor (* 15 (/ (+ 0.0 (table-get u "hp" 0))
+                                                   (+ 0.0 (table-get u "maxhp" 1))))))
+                            2 (if alien 0.9 0.4) (if alien 0.35 0.9) 0.4)))
+       (set! i (+ i 1)))
+     *b-units*))
+  ;; панель
+  (gpu-fill-rect 200 24 118 192 0.05 0.06 0.09)
+  (gpu-fill-rect 200 24 1 192 0.30 0.20 0.20)
+  (let ((sel (nth *b-units* *b-sel*)))
+    (if sel
+        (begin
+          (draw-text (string-append "ЮНИТ: " (table-get sel "name" "")) 204 28 1 (list 0.9 0.9 0.6))
+          (draw-text (string-append "HP " (number->string (table-get sel "hp" 0))
+                                    "/" (number->string (table-get sel "maxhp" 1)))
+                     204 38 1 (list 0.8 0.85 0.8))
+          (draw-text (string-append "TU " (number->string (table-get sel "tu" 0))
+                                    "/" (number->string (table-get sel "maxtu" 1)))
+                     204 46 1 (list 0.8 0.85 0.8))
+          (draw-text (string-append "X " (number->string (table-get sel "x" 0))
+                                    " Y " (number->string (table-get sel "y" 0)))
+                     204 54 1 (list 0.7 0.75 0.8))))
+  (draw-text "ПИСТОЛЕТ" 204 70 1 (list 0.65 0.7 0.75))
+  (draw-text "УРОН 26" 204 78 1 (list 0.65 0.7 0.75))
+  (draw-text "ТОЧН 60" 204 86 1 (list 0.65 0.7 0.75))
+  (draw-text "TU 18" 204 94 1 (list 0.65 0.7 0.75))
+  (draw-text (string-append "СВОИ " (number->string (b-side-alive 'xcom))
+                            " / ЧУЖИЕ " (number->string (b-side-alive 'alien)))
+             204 110 1 (list 0.75 0.85 0.75))
+  ;; кнопка конца хода
+  (gpu-fill-rect 204 190 110 14 0.20 0.12 0.12)
+  (gpu-fill-rect 204 190 110 1 0.85 0.35 0.30)
+  (draw-text "ПРОБЕЛ: КОНЕЦ ХОДА" 208 194 1 (list 1.0 0.8 0.7))
+  ;; лог
+  (gpu-fill-rect 0 220 320 20 0.04 0.05 0.08)
+  (draw-text (str-cut *b-log* 76) 4 224 1 (list 1.0 0.9 0.65))
+  (draw-text "МЫШЬ: БОЕЦ / КЛЕТКА / ВРАГ   T КАРТА" 4 232 1 (list 0.55 0.62 0.75))
+  (if *b-over*
+      (begin
+        (gpu-fill-rect-a 60 96 200 40 0.0 0.0 0.0 0.75)
+        (draw-text (if (eq? *b-over* 'win) "ПОБЕДА" "ПОРАЖЕНИЕ") 120 108 2
+                   (if (eq? *b-over* 'win) (list 0.4 1.0 0.5) (list 1.0 0.35 0.3)))))))
+
+
+;; ─────────────────────────── производство ───────────────────────────
+
+(define (draw-manuf)
+  (gpu-clear 0.03 0.04 0.07)
+  (gpu-fill-rect 0 0 320 14 0.05 0.08 0.13)
+  (gpu-fill-rect 0 14 320 1 0.20 0.55 0.75)
+  (draw-text "ПРОИЗВОДСТВО" 4 4 1 (list 0.95 0.85 0.55))
+  (draw-text (string-append "КАЗНА " (number->string (floor (table-get *xcom* "treasury" 0.0))) "K"
+                            "  ОЧЕРЕДЬ " (number->string (length *m-queue*)))
+             170 4 1 (list 0.75 0.85 0.70))
+  (draw-text "ИЗДЕЛИЕ        ЦЕНА ДН  СТАТУС" 4 18 1 (list 0.70 0.75 0.60))
+  (let ((j 0))
+    (for-each
+     (lambda (id)
+       (if (< j 18)
+           (let ((y (+ 26 (* j 8))))
+             (if (= j *m-sel*) (gpu-fill-rect 2 (- y 1) 200 8 0.10 0.18 0.28))
+             (draw-text (cut-str id 13) 5 y 1 (list 0.82 0.88 0.92))
+             (draw-text (number->string (floor (/ (manuf-cost id) 1000.0))) 110 y 1 (list 0.85 0.75 0.45))
+             (draw-text (number->string (manuf-days id)) 145 y 1 (list 0.60 0.78 0.80))
+             (draw-text (if (manuf-unlocked? id) "ОТКР" "ЗАКР") 165 y 1
+                        (if (manuf-unlocked? id) (list 0.45 0.85 0.50) (list 0.60 0.50 0.50))))
+           #f)
+       (set! j (+ j 1)))
+     *mids*))
+  ;; очередь и склад
+  (gpu-fill-rect 208 24 108 150 0.05 0.06 0.09)
+  (draw-text "ОЧЕРЕДЬ" 212 28 1 (list 0.70 0.82 0.70))
+  (let ((k 0))
+    (for-each (lambda (job)
+                (if (< k 6)
+                    (draw-text (string-append (cut-str (nth job 0) 12) " "
+                                              (number->string (nth job 1)) "Д x"
+                                              (number->string (nth job 2)))
+                               212 (+ 38 (* k 8)) 1 (list 0.85 0.85 0.70)))
+                (set! k (+ k 1)))
+              *m-queue*))
+  (draw-text "СКЛАД" 212 96 1 (list 0.70 0.82 0.70))
+  (let ((n 0) (y 106))
+    (for-each (lambda (id)
+                (if (and (> (stores-of id) 0) (< n 5))
+                    (begin
+                      (draw-text (string-append (cut-str id 11) " x" (number->string (stores-of id)))
+                                 212 y 1 (list 0.80 0.90 0.75))
+                      (set! y (+ y 8))
+                      (set! n (+ n 1)))))
+              *mids*))
+  (gpu-fill-rect 208 184 108 14 0.10 0.20 0.16)
+  (gpu-fill-rect 208 184 108 1 0.30 0.75 0.45)
+  (draw-text "СТРОИТЬ 1" 220 188 1 (list 0.75 0.95 0.80))
+  (draw-text "МЫШЬ: ИЗДЕЛИЕ / КНОПКА   M КАРТА" 4 226 1 (list 0.55 0.62 0.75)))
+
+;; ─────────────────────────── UFOpaedia ───────────────────────────
+
+(define *p-sel* 0)
+
+(define (wrap-lines text width max-lines)
+  ;; режем по словам без string-split: идём по символам
+  (let ((out '()) (line "") (i 0) (n (string-length text)) (words 0))
+    (while (and (< i n) (< (length out) max-lines))
+      (let ((ch (string-at text i)))
+        (if (string=? ch " ")
+            (begin
+              (if (<= (string-length line) width)
+                  (set! line (string-append line " "))
+                  (begin (set! out (cons line out)) (set! line ""))))
+            (begin
+              (set! line (string-append line ch))
+              (if (> (string-length line) width)
+                  (begin (set! out (cons line out)) (set! line "")))))
+        (set! i (+ i 1))))
+    (if (and (> (string-length line) 0) (< (length out) max-lines))
+        (set! out (cons line out)))
+    (reverse out)))
+
+(define (draw-paedia)
+  (gpu-clear 0.03 0.04 0.07)
+  (gpu-fill-rect 0 0 320 14 0.06 0.06 0.12)
+  (gpu-fill-rect 0 14 320 1 0.55 0.45 0.75)
+  (draw-text "UFOPAEDIA" 4 4 1 (list 0.85 0.80 1.0))
+  (let ((arts (upedia-known)))
+    (draw-text (string-append "СТАТЕЙ " (number->string (length arts)))
+               240 4 1 (list 0.75 0.75 0.85))
+    (let ((j 0))
+      (for-each (lambda (e)
+                  (if (< j 9)
+                      (let ((y (+ 20 (* j 9))))
+                        (if (= j (mod *p-sel* (max 1 (length arts))))
+                            (gpu-fill-rect 2 (- y 1) 150 9 0.12 0.12 0.24))
+                        (draw-text (cut-str (nth e 1) 18) 5 y 1 (list 0.85 0.85 0.95))))
+                  (set! j (+ j 1)))
+                arts))
+    (gpu-fill-rect 160 18 158 200 0.05 0.06 0.09)
+    (if (> (length arts) 0)
+        (let* ((e (nth arts (mod *p-sel* (length arts))))
+               (lines (wrap-lines (nth e 2) 36 16))
+               (k 0))
+          (draw-text (cut-str (nth e 1) 36) 164 22 1 (list 1.0 0.90 0.60))
+          (for-each (lambda (l)
+                      (draw-text l 164 (+ 34 (* k 8)) 1 (list 0.80 0.85 0.85))
+                      (set! k (+ k 1)))
+                    lines))
+        (draw-text "ПОКА НИЧЕГО НЕ ИЗУЧЕНО" 164 22 1 (list 0.85 0.60 0.50)))
+    (draw-text "МЫШЬ: СТАТЬЯ   U КАРТА" 4 226 1 (list 0.55 0.62 0.75))))
+
+
+;; ─────────────────────────── личный состав ───────────────────────────
+
+(define (draw-roster)
+  (gpu-clear 0.03 0.04 0.07)
+  (gpu-fill-rect 0 0 320 14 0.08 0.06 0.05)
+  (gpu-fill-rect 0 14 320 1 0.70 0.55 0.30)
+  (draw-text "ЛИЧНЫЙ СОСТАВ" 4 4 1 (list 0.95 0.85 0.60))
+  (draw-text (string-append "СОЛДАТ " (number->string (length *roster*))
+                            "  ЖАЛОВАНЬЕ " (number->string (floor (roster-salary!))) "K/МЕС")
+             160 4 1 (list 0.80 0.85 0.70))
+  (draw-text "ИМЯ       ЗВАНИЕ      TU  HP  СТР  МИС  УБИ" 4 18 1 (list 0.70 0.72 0.60))
+  (let ((j 0))
+    (each-soldier
+     (lambda (s)
+       (if (< j 12)
+           (let ((y (+ 26 (* j 10))))
+             (if (= j *r-sel*) (gpu-fill-rect 2 (- y 1) 314 10 0.16 0.13 0.08))
+             (draw-text (cut-str (table-get s "name" "") 9) 6 y 1 (list 0.90 0.90 0.95))
+             (draw-text (cut-str (table-get s "rank" "") 10) 50 y 1 (list 0.85 0.80 0.55))
+             (draw-text (number->string (table-get s "tu" 0)) 140 y 1 (list 0.75 0.85 0.85))
+             (draw-text (number->string (table-get s "health" 0)) 160 y 1 (list 0.75 0.85 0.85))
+             (draw-text (number->string (table-get s "firing" 0)) 182 y 1 (list 0.90 0.80 0.55))
+             (draw-text (number->string (table-get s "missions" 0)) 212 y 1 (list 0.75 0.80 0.90))
+             (draw-text (number->string (table-get s "kills" 0)) 240 y 1 (list 0.90 0.60 0.55))))
+       (set! j (+ j 1)))))
+  (gpu-fill-rect 8 186 130 14 0.10 0.18 0.14)
+  (gpu-fill-rect 8 186 130 1 0.30 0.75 0.45)
+  (draw-text "НАНЯТЬ 40K" 20 190 1 (list 0.75 0.95 0.80))
+  (draw-text "НАЙМ: КНОПКА ИЛИ H   P КАРТА" 8 210 1 (list 0.55 0.62 0.75))
+  (draw-text "ОПЫТ: МИССИИ→ЗВАНИЕ, УБИЙСТВА→СТРЕЛЬБА" 8 220 1 (list 0.60 0.66 0.72))
+  (draw-text (string-append "КАЗНА " (number->string (floor (table-get *xcom* "treasury" 0.0))) "K")
+             8 230 1 (list 0.85 0.80 0.60)))
+
+(define (draw)
+  (cond
+   ((eq? *screen* 'roster) (draw-roster))
+   ((eq? *screen* 'manuf) (draw-manuf))
+   ((eq? *screen* 'paedia) (draw-paedia))
+   ((eq? *screen* 'battle) (draw-battle))
+   ((eq? *screen* 'base) (draw-base))
+   ((eq? *screen* 'agencies) (draw-agencies))
+   ((eq? *screen* 'research) (draw-research))
+   (else
+    (gpu-clear 0.02 0.03 0.06)
+    (draw-map)
+    (draw-countries)
+    (draw-ufos)
+    (draw-base)
+    (draw-panel)
+    (draw-log)))
+  (draw-toast)
+  (gpu-present))
+
