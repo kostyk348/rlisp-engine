@@ -1,0 +1,15 @@
+;; base_alarm_demo.lisp — тревога на базе X-COM и база пришельцев на карте
+(load "geoscape.lisp")
+(dotimes (i 60) (w-tick!))
+(set! *base-alarm* #t)
+(set! *screen* 'geo)
+;; выбираем базу пришельцев, если есть
+(define ab #f)
+(let ((i 0))
+  (for-each (lambda (s)
+              (if (and (not ab) (string=? (nth s 0) "alien_base")) (set! ab i))
+              (set! i (+ i 1)))
+            *sites*))
+(if ab (set! *site-sel* ab))
+(set-toast! "БАЗА ПРИШЕЛЬЦЕВ: G ШТУРМ")
+(define (update dt) #f)

@@ -9,6 +9,10 @@
 // Lisp-нативы (gpu-clear / gpu-fill-rect / gpu-blit / gpu-blit-tex /
 // gpu-present) не меняются — Lisp-уровень не знает о выборе бэкенда.
 
+pub mod xcom_assets;
+mod xcom_lisp;
+pub mod tilemap;
+mod tile_lisp;
 mod core;
 mod lisp;
 mod types;

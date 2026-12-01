@@ -1,0 +1,10 @@
+;; globe_demo.lisp — 3D-глобус
+(load "geoscape.lisp")
+(menu-activate! 0)
+(dotimes (i 20) (w-tick!))
+(set! *map-tex* (texture-load "assets/geoscape/map.png"))
+(set! *globe-mode* #t)
+(display (string-append "страна 1: " (table-get (car *countries*) "name" "")
+                        " lon=" (number->string (table-get (car *countries*) "lon" 0))
+                        " lat=" (number->string (table-get (car *countries*) "lat" 0)) "\n"))
+(define (update dt) #f)

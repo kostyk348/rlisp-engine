@@ -2,12 +2,26 @@
 
 use super::core::{ascii_frame, base64_decode, f2b, mem_block, str_val, to_rgb, Hal};
 use super::types::{OutputMode, Tex};
+use crate::interp::symbols::intern;
 use crate::interp::{env_define, int_val, load_file, need_args, num_val, resolve_path, Gc, Value};
 use crate::png;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
+
+thread_local! {
+    // шрифт регистрируется из Lisp (font.lisp) один раз: символ → 5 строк по 3 бита
+    static FONT: RefCell<HashMap<char, [u8; 5]>> = RefCell::new(HashMap::new());
+}
+
+fn arg_sym_or_str(v: &Value) -> String {
+    match v {
+        Value::Str(s) => s.to_string(),
+        Value::Sym(s) => s.to_string(),
+        other => crate::interp::fmt_value(other),
+    }
+}
 
 pub fn register_hal(env: Gc, hal: &Rc<RefCell<Hal>>, root: PathBuf) {
     fn def<F: Fn(&[Value]) -> Result<Value, String> + 'static>(env: Gc, name: &str, f: F) {
@@ -438,6 +452,9 @@ pub fn register_hal(env: Gc, hal: &Rc<RefCell<Hal>>, root: PathBuf) {
         hal.tex_register(id, w, hh, &px);
         Ok(Value::Int(id))
     });
+    super::xcom_lisp::register(env, hal, root.clone());
+    super::tile_lisp::register(env, hal);
+
     // texture-load-png: PNG-байты (f32-вектор 0..255, например из
     // base64-decode) → декодер движка (png.rs) → текстура в реестре.
     // Путь для встроенных в glTF текстур без временных файлов.
@@ -537,6 +554,88 @@ pub fn register_hal(env: Gc, hal: &Rc<RefCell<Hal>>, root: PathBuf) {
         h.borrow_mut()
             .blit_tex(id, x, y, scale, [tint.0, tint.1, tint.2])?;
         Ok(Value::Nil)
+    });
+
+    // — тестовый ввод: положить событие в очередь как будто оно пришло от окна/JS.
+    //   Нужен, чтобы проверять мышь и клавиши headless-прогоном (CI, --frames N).
+    let h = hal.clone();
+    def(env, "inject-event", move |args| {
+        need(args, 2)?;
+        let kind = str_val(&args[0]);
+        let key = arg_sym_or_str(&args[1]);
+        let mut ev = vec![Value::Sym(intern(&kind))];
+        match kind.as_str() {
+            "mouse-move" | "mouse-down" | "mouse-up" => {
+                ev.push(Value::Float(num_val(&args[1])?));
+                ev.push(Value::Float(num_val(&args[2])?));
+                ev.push(Value::Int(args.get(3).map(num_val).transpose()?.unwrap_or(0.0) as i64));
+            }
+            _ => ev.push(Value::Str(key)),
+        }
+        h.borrow_mut().queue.push(Value::List(ev));
+        Ok(Value::Nil)
+    });
+
+    // — ТЕКСТ: глифы приходят из Lisp, растеризация — в HAL (один натив вместо
+    //   десятков вызовов интерпретатора на символ; замер: 345 символов ≈ 271 мс
+    //   в Lisp-пути против единиц микросекунд здесь) —
+    def(env, "font-set!", |args| {
+        need(args, 6)?;
+        let s = str_val(&args[0]);
+        let ch = s.chars().next().ok_or("font-set!: пустая строка")?;
+        let mut rows = [0u8; 5];
+        for (i, row) in rows.iter_mut().enumerate() {
+            *row = int_val(&args[1 + i])? as u8 & 0x7;
+        }
+        FONT.with(|f| f.borrow_mut().insert(ch, rows));
+        Ok(Value::Nil)
+    });
+    def(env, "font-clear!", |_: &[Value]| {
+        FONT.with(|f| f.borrow_mut().clear());
+        Ok(Value::Nil)
+    });
+    let h = hal.clone();
+    def(env, "text-draw", move |args| {
+        need(args, 7)?;
+        let x = num_val(&args[0])? as i64;
+        let y = num_val(&args[1])? as i64;
+        let scale = num_val(&args[2])?.max(1.0) as i64;
+        let r = f2b(num_val(&args[3])?);
+        let g = f2b(num_val(&args[4])?);
+        let b = f2b(num_val(&args[5])?);
+        let text = str_val(&args[6]);
+        let mut hal = h.borrow_mut();
+        FONT.with(|f| {
+            let font = f.borrow();
+            let mut cx = x;
+            for ch in text.chars() {
+                if let Some(rows) = font.get(&ch) {
+                    for (row, bits) in rows.iter().enumerate() {
+                        for col in 0..3i64 {
+                            if bits & (1 << (2 - col)) != 0 {
+                                hal.fill_rect(
+                                    cx + col * scale,
+                                    y + row as i64 * scale,
+                                    scale,
+                                    scale,
+                                    r,
+                                    g,
+                                    b,
+                                );
+                            }
+                        }
+                    }
+                }
+                cx += 4 * scale;
+            }
+        });
+        Ok(Value::Nil)
+    });
+    def(env, "text-width", |args| {
+        need(args, 2)?;
+        let s = str_val(&args[0]);
+        let scale = num_val(&args[1])?.max(1.0) as i64;
+        Ok(Value::Int(4 * scale * s.chars().count() as i64))
     });
 
     // — загрузка Lisp-файлов поверх HAL (используется main.lisp) —

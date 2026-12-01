@@ -11,3 +11,11 @@ __pycache__/
 /core
 # прогоны/сейвы игр — рантайм
 saves/
+
+# локальные артефакты порта
+gen/
+download/
+node_modules/
+package-lock.json
+probe*.lisp
+*.old.lisp
