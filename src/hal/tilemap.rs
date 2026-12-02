@@ -44,6 +44,7 @@ fn diamond_rows(cx: i32, cy: i32, w: i32, h: i32) -> Vec<(i32, i32, i32)> {
 /// * `style` — палитра для кодов 0..=3;
 /// * `cam` — смещение камеры в пикселях (уже с учётом центра);
 /// * `fb` — фреймбуфер RGBA, `fb_w`×`fb_h`.
+#[allow(clippy::too_many_arguments)] // фреймбуфер и камера — плоские параметры рендера
 pub fn draw_iso_map(
     tiles: &[u8],
     w: i32,
@@ -92,6 +93,7 @@ pub fn draw_iso_map(
 }
 
 #[inline]
+#[allow(clippy::too_many_arguments)] // строка растеризуется в общий фреймбуфер
 fn hline(fb: &mut [u8], fb_w: i32, fb_h: i32, x0: i32, x1: i32, y: i32, col: [f32; 3], a: f32) {
     if y < 0 || y >= fb_h {
         return;
@@ -130,6 +132,7 @@ fn hline(fb: &mut [u8], fb_w: i32, fb_h: i32, x0: i32, x1: i32, y: i32, col: [f3
 /// из неё — широта/долгота с учётом поворота и наклона, затем выборка из
 /// текстуры. Освещение — простой ламберт от направления света.
 /// Пиксели вне диска остаются прозрачными.
+#[allow(clippy::too_many_arguments)] // текстура, камера и фреймбуфер — плоские параметры рендера
 pub fn draw_globe(
     tex: &[u8],
     tex_w: i32,
@@ -178,8 +181,7 @@ pub fn draw_globe(
             let lat = y2r.clamp(-1.0, 1.0).asin();
             let lon = x2r.atan2(z2r);
             let u = ((lon / std::f32::consts::PI + 1.0) * 0.5 * (tex_w - 1) as f32) as i32;
-            let v = ((lat / std::f32::consts::FRAC_PI_2 * -1.0 + 1.0) * 0.5
-                * (tex_h - 1) as f32) as i32;
+            let v = ((-lat / std::f32::consts::FRAC_PI_2 + 1.0) * 0.5 * (tex_h - 1) as f32) as i32;
             let u = u.clamp(0, tex_w - 1);
             let v = v.clamp(0, tex_h - 1);
             let ti = ((v * tex_w + u) * 4) as usize;

@@ -73,7 +73,9 @@ pub fn register(env: Gc, hal: &Rc<RefCell<Hal>>, root: PathBuf) {
         need(args, 1)?;
         let tab = read_asset(&str_val(&args[0]), &r)
             .map_err(|e| format!("pck-sprite-count: {}", e))?;
-        Ok(Value::Int(crate::hal::xcom_assets::sprite_count(&tab) as i64))
+        Ok(Value::Int(
+            crate::hal::xcom_assets::sprite_count(&tab) as i64
+        ))
     });
     let r = root.clone();
     let h = hal.clone();
@@ -179,5 +181,4 @@ pub fn register(env: Gc, hal: &Rc<RefCell<Hal>>, root: PathBuf) {
         hal.tex_register(id, w, hh, &px);
         Ok(Value::Int(id))
     });
-
 }
