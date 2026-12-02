@@ -8,6 +8,7 @@
 (define *mdown* #f)
 (define *mclick* #f)                 ; клик в этом кадре
 (define *mbtn* 0)
+(define *dbg-clicks* 0)   ;; счётчик mouse-down (диагностика ввода)
 (define *keys-pressed* (make-table)) ; клавиша → #t в кадре нажатия
 
 (define (process-events events)
@@ -23,7 +24,8 @@
               (set! *mx* (cadr ev))
               (set! *my* (caddr ev)))
              ((eq? kind 'mouse-down)
-              (begin (set! *mx* (cadr ev))
+              (begin (set! *dbg-clicks* (+ *dbg-clicks* 1))
+                     (set! *mx* (cadr ev))
                      (set! *my* (caddr ev))
                      (set! *mdown* #t)
                      (set! *mclick* #t)
@@ -50,8 +52,13 @@
 
 ;; вызывается ядром после draw() каждый кадр
 (define (frame-end)
-  (table-clear! *keys-pressed*)
-  (set! *mclick* #f))
+  (table-clear! *keys-pressed*))
+
+;; клик-защёлка: mouse-down ставит флаг, игра снимает его сама (consume-click!).
+;; Раньше frame-end гасил флаг в конце кадра, и клик, пришедший между
+;; опросом и концом кадра, терялся — кнопки в браузере «не нажимались».
+(define (consume-click!)
+  (if *mclick* (begin (set! *mclick* #f) #t) #f))
 
 ;; ——— доступ к мыши из сцен ———
 (define (mouse-x) *mx*)

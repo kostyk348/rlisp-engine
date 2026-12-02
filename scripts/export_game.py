@@ -38,9 +38,14 @@ SHELL = """<!DOCTYPE html>
            display:flex; align-items:baseline; gap:12px; }
   h1 { font-size:18px; margin:0; color:var(--acc); letter-spacing:2px; }
   .sub { color:var(--dim); font-size:12px; }
-  #stage { position:relative; }
-  canvas { image-rendering: pixelated; display:block;
-           background:#000; outline:none; }
+  #stage { position:relative; width:100%; max-width:1120px; padding:0 12px;
+           display:flex; justify-content:center; }
+  /* канвас 320×240 масштабируется под окно, сохраняя пропорции 4:3 */
+  canvas { image-rendering: pixelated; display:block; background:#000;
+           outline:none; width:100%; height:auto; max-height:calc(100vh - 190px);
+           aspect-ratio: 4 / 3; object-fit: contain;
+           border:1px solid #2a3550; border-radius:4px; cursor:crosshair; }
+  body.drag canvas { border-color:var(--acc); }
   #bar { display:flex; gap:10px; align-items:center; padding:8px 0; }
   button { background:#1a2231; color:var(--ink); border:1px solid #2a3550;
            padding:6px 14px; font:inherit; cursor:pointer; border-radius:4px; }
@@ -56,6 +61,8 @@ SHELL = """<!DOCTYPE html>
 <div id="bar">
   <button id="fs">Во весь экран</button>
   <button id="rst">Заново</button>
+  <button id="loadart">Графика оригинала (PCK/TAB)</button>
+  <input id="file" type="file" multiple accept=".pck,.PCK,.tab,.TAB,.dat,.DAT,.bdy,.BDY" hidden>
   <span id="status">загрузка движка…</span>
 </div>
 <div id="keys">__KEYS__</div>
@@ -131,6 +138,48 @@ function sendKey(e, down) {
   new Uint8Array(ex.memory.buffer).set(b, IN);
   ex.rl_key(S, IN, b.length, down ? 1 : 0);
 }
+
+// ——— загрузка оригинальной графики X-COM (PCK/TAB/PALETTES.DAT/BDY) ———
+async function uploadFiles(files) {
+  if (!S || !files || !files.length) return;
+  let total = 0;
+  for (const f of files) {
+    const buf = new Uint8Array(await f.arrayBuffer());
+    const nameBytes = enc.encode(f.name);
+    new Uint8Array(ex.memory.buffer).set(nameBytes, ex.rl_scratch_in());
+    const ptr = ex.rl_scratch_out();
+    new Uint8Array(ex.memory.buffer).set(buf, ptr);
+    const n = ex.rl_asset(S, nameBytes.length, ptr, buf.length);
+    if (n > 0) total += n;
+  }
+  // пересобрать графику боя из новых файлов
+  const code = enc.encode("(if (defined? 'battle-load-art!) (battle-load-art!) #f)");
+  new Uint8Array(ex.memory.buffer).set(code, ex.rl_scratch_in());
+  const rc = ex.rl_eval(S, ex.rl_scratch_in(), code.length);
+  let msg = total > 0
+    ? `графика загружена: ${total} байт, ассетов ${ex.rl_asset_count(S)}`
+    : "файлы не приняты";
+  if (rc !== 0) {
+    const OUT = ex.rl_scratch_out();
+    const n = ex.rl_last_err(0);
+    msg += " · " + new TextDecoder().decode(new Uint8Array(ex.memory.buffer).subarray(OUT, OUT + n));
+  }
+  statusEl.textContent = msg;
+}
+$("loadart").addEventListener("click", () => $("file").click());
+$("file").addEventListener("change", (e) => uploadFiles(e.target.files));
+window.addEventListener("dragover", (e) => { e.preventDefault(); document.body.classList.add("drag"); });
+window.addEventListener("dragleave", () => document.body.classList.remove("drag"));
+window.addEventListener("drop", (e) => {
+  e.preventDefault();
+  document.body.classList.remove("drag");
+  uploadFiles(e.dataTransfer.files);
+});
+$("fs").addEventListener("click", () => {
+  const cv = $("screen");
+  if (document.fullscreenElement) document.exitFullscreen();
+  else cv.requestFullscreen && cv.requestFullscreen();
+});
 window.addEventListener("keydown", (e) => sendKey(e, true));
 window.addEventListener("keyup", (e) => sendKey(e, false));
 // ——— мышь: CSS-координаты → координаты фреймбуфера ———

@@ -391,10 +391,13 @@ pub fn register_hal(env: Gc, hal: &Rc<RefCell<Hal>>, root: PathBuf) {
         let name = str_val(&args[0]);
         let bytes = match crate::interp::embedded_lookup(&name) {
             Some(b) => b.to_vec(),
-            None => {
-                let p = resolve_path(&name, &r);
-                std::fs::read(&p).map_err(|e| format!("texture-load {}: {}", p.display(), e))?
-            }
+            None => match super::assets::get(&name) {
+                Some(b) => b,
+                None => {
+                    let p = resolve_path(&name, &r);
+                    std::fs::read(&p).map_err(|e| format!("texture-load {}: {}", p.display(), e))?
+                }
+            },
         };
         let (px, w, hh) = png::decode_png(&bytes)?;
         let mut hal = h.borrow_mut();

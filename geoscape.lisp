@@ -198,10 +198,11 @@
   (set-toast! "БОЙ НА ОБЪЕКТЕ"))
 
 (define (menu-click!)
+  ;; координаты ДОЛЖНЫ совпадать с draw-menu: кнопки 34..286, y = 56 + j*22, h 16
   (let ((mx (mouse-x)) (my (mouse-y)) (j 0) (hit -1))
     (for-each (lambda (txt)
-                (let ((y (+ 70 (* j 20))))
-                  (if (and (>= mx 40) (< mx 280) (>= my (- y 4)) (< my (+ y 12)))
+                (let ((y (+ 56 (* j 22))))
+                  (if (and (>= mx 34) (< mx 286) (>= my y) (< my (+ y 16)))
                       (set! hit j)))
                 (set! j (+ j 1)))
               (menu-items))
@@ -332,7 +333,7 @@
 (define (update-menu!)
   (music-step!)
   (poll-input)
-  (if (mouse-clicked?) (menu-click!) #f)
+  (if (consume-click!) (menu-click!) #f)
   (if (or (key-pressed? "s") (key-pressed? "down"))
       (set! *menu-sel* (mod (+ *menu-sel* 1) 4)))
   (if (or (key-pressed? "w") (key-pressed? "up"))
@@ -359,7 +360,7 @@
         (set-toast! (string-append "МИР ГОТОВ: " (number->string (length *countries*)) " СТРАН"))))
   (poll-input)
   (if (and (eq? *screen* 'geo) *globe-mode*) (globe-step!) #f)
-  (if (mouse-clicked?) (handle-click!) #f)
+  (if (consume-click!) (handle-click!) #f)
   ;; объект: бой закончился — начисляем итог один раз
   (if (and (eq? *screen* 'battle) *b-defense* *b-over*)
       (let ((won (eq? *b-over* 'win)))
@@ -949,8 +950,18 @@
   (ui-kv 34 160 "ГРАФИКА:" (battle-art-name) *ui-green*)
   (ui-kv 34 172 "ДАННЫЕ:" "OPENXCOM .RUL" *ui-text*)
   (ui-kv 34 184 "МУЗЫКА:" (if *music-on* "ВКЛ" "ВЫКЛ") *ui-amber*)
-  (ui-footer "МЫШЬ ИЛИ W/S, ПРОБЕЛ - ВЫБОР")
+  (ui-footer "МЫШЬ ИЛИ W/S, ПРОБЕЛ - ВЫБОР; ПЕРЕТАЩИТЕ PCK/TAB ДЛЯ ГРАФИКИ")
   (ui-fill 0 226 320 1 *ui-amber*))
+
+(define (draw-cursor)
+  ;; прицел в позиции мыши: в оригинале курсор был всегда виден
+  (let ((x (mouse-x)) (y (mouse-y)))
+    (if (and (>= x 0) (< x 320) (>= y 0) (< y 240))
+        (begin
+          (gpu-fill-rect (- x 3) y 7 1 1.0 0.85 0.3)
+          (gpu-fill-rect x (- y 3) 1 7 1.0 0.85 0.3)
+          (gpu-fill-rect (+ x 2) (+ y 2) 1 1 1.0 1.0 0.8)
+          (gpu-fill-rect (- x 2) (- y 2) 1 1 1.0 1.0 0.8)))))
 
 (define (draw-toast)
   (if (and (eq? *screen* 'geo) (not *globe-mode*) (< *frame* *toast-until*))
@@ -1524,6 +1535,7 @@
       (begin
         (gpu-fill-rect-a 60 20 200 12 0.35 0.05 0.05 0.75)
         (draw-text "ТРЕВОГА: ИДУТ НА БАЗУ — Y ОБОРОНА" 66 23 1 (list 1.0 0.75 0.60))))
+  (draw-cursor)
   (draw-toast)
   (gpu-present))
 

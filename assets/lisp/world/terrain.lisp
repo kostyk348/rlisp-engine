@@ -28,6 +28,7 @@
     (if out out (car *biomes*))))
 
 (define (biome-name id) (nth (biome-def id) 1))
+(define (biome-name->id b) (nth b 0))
 
 ;; ——— выбор биома по месту ———
 (define (biome-for-site site)

@@ -230,6 +230,31 @@ pub unsafe extern "C" fn rl_key(p: *mut Session, _ptr: *const u8, len: usize, do
     (*p).key(&s, down != 0);
 }
 
+
+/// Загрузить виртуальный ассет: имя в BUF_IN[0..name_len], данные по data_ptr.
+/// Возвращает число принятых байт (0 — ошибка).
+#[no_mangle]
+pub unsafe extern "C" fn rl_asset(
+    _p: *mut Session,
+    name_len: usize,
+    data_ptr: *const u8,
+    data_len: usize,
+) -> i32 {
+    let name = utf8_in(name_len);
+    if data_len == 0 || data_ptr.is_null() {
+        return 0;
+    }
+    let bytes = std::slice::from_raw_parts(data_ptr, data_len).to_vec();
+    let n = crate::hal::assets::put(&name, bytes);
+    n as i32
+}
+
+/// Сколько ассетов загружено (для статуса в интерфейсе)
+#[no_mangle]
+pub unsafe extern "C" fn rl_asset_count(_p: *mut Session) -> i32 {
+    crate::hal::assets::names().len() as i32
+}
+
 /// мышь: kind из BUF_IN[0..len], x/y — координаты фреймбуфера, btn 0/1/2
 #[no_mangle]
 pub unsafe extern "C" fn rl_mouse(

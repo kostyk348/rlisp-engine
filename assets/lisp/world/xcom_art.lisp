@@ -13,7 +13,14 @@
 (define *b-bg* 0)               ;; текстура фона BDY (0 = нет)
 
 (define (art-find-units)
-  ;; возвращает (list pck tab pal) или #f
+  ;; 0) файлы, закинутые пользователем (браузер/приложение) — виртуальные ассеты;
+  ;; 1) папка оригинальной игры; 2) assets/xcom_orig; 3) пробный набор
+  (if (and (asset-has? "UNITS.PCK") (asset-has? "UNITS.TAB"))
+      (list "UNITS.PCK" "UNITS.TAB"
+            (if (asset-has? "PALETTES.DAT") "PALETTES.DAT" ""))
+      (art-find-units-file)))
+
+(define (art-find-units-file)
   (let ((cands (list
                 (list "data/xcom1/UNITS.PCK" "data/xcom1/UNITS.TAB" "data/xcom1/PALETTES.DAT")
                 (list "assets/xcom_orig/UNITS.PCK" "assets/xcom_orig/UNITS.TAB"
@@ -28,6 +35,11 @@
     found))
 
 (define (art-find-bg)
+  (if (asset-has? "BACK01.BDY")
+      "BACK01.BDY"
+      (art-find-bg-file)))
+
+(define (art-find-bg-file)
   (let ((out ""))
     (for-each (lambda (p) (if (and (string=? out "") (file-exists? p)) (set! out p)))
               (list "data/xcom1/BACK01.BDY" "assets/xcom_orig/BACK01.BDY"
