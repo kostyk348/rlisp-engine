@@ -10,13 +10,13 @@
 // gpu-present) не меняются — Lisp-уровень не знает о выборе бэкенда.
 
 pub mod assets;
-pub mod xcom_assets;
-mod xcom_lisp;
-pub mod tilemap;
-mod tile_lisp;
 mod core;
 mod lisp;
+mod tile_lisp;
+pub mod tilemap;
 mod types;
+pub mod xcom_assets;
+mod xcom_lisp;
 
 #[cfg(test)]
 mod tests;

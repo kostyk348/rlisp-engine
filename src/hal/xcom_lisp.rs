@@ -71,8 +71,8 @@ pub fn register(env: Gc, hal: &Rc<RefCell<Hal>>, root: PathBuf) {
     let r = root.clone();
     def(env, "pck-sprite-count", move |args| {
         need(args, 1)?;
-        let tab = read_asset(&str_val(&args[0]), &r)
-            .map_err(|e| format!("pck-sprite-count: {}", e))?;
+        let tab =
+            read_asset(&str_val(&args[0]), &r).map_err(|e| format!("pck-sprite-count: {}", e))?;
         Ok(Value::Int(
             crate::hal::xcom_assets::sprite_count(&tab) as i64
         ))
@@ -81,10 +81,10 @@ pub fn register(env: Gc, hal: &Rc<RefCell<Hal>>, root: PathBuf) {
     let h = hal.clone();
     def(env, "pck-frame", move |args| {
         need(args, 3)?;
-        let pck = read_asset(&str_val(&args[0]), &r)
-            .map_err(|e| format!("pck-frame PCK: {}", e))?;
-        let tab = read_asset(&str_val(&args[1]), &r)
-            .map_err(|e| format!("pck-frame TAB: {}", e))?;
+        let pck =
+            read_asset(&str_val(&args[0]), &r).map_err(|e| format!("pck-frame PCK: {}", e))?;
+        let tab =
+            read_asset(&str_val(&args[1]), &r).map_err(|e| format!("pck-frame TAB: {}", e))?;
         let sprite = int_val(&args[2])?.max(0) as usize;
         let pal = match args.get(3) {
             Some(v) => {
@@ -92,8 +92,8 @@ pub fn register(env: Gc, hal: &Rc<RefCell<Hal>>, root: PathBuf) {
                 if name.is_empty() {
                     crate::hal::xcom_assets::default_palette()
                 } else {
-                    let raw = read_asset(&name, &r)
-                        .map_err(|e| format!("pck-frame палитра: {}", e))?;
+                    let raw =
+                        read_asset(&name, &r).map_err(|e| format!("pck-frame палитра: {}", e))?;
                     crate::hal::xcom_assets::load_palette(&raw)?
                 }
             }
@@ -114,10 +114,10 @@ pub fn register(env: Gc, hal: &Rc<RefCell<Hal>>, root: PathBuf) {
     let h = hal.clone();
     def(env, "pck-frames", move |args| {
         need(args, 4)?;
-        let pck = read_asset(&str_val(&args[0]), &r)
-            .map_err(|e| format!("pck-frames PCK: {}", e))?;
-        let tab = read_asset(&str_val(&args[1]), &r)
-            .map_err(|e| format!("pck-frames TAB: {}", e))?;
+        let pck =
+            read_asset(&str_val(&args[0]), &r).map_err(|e| format!("pck-frames PCK: {}", e))?;
+        let tab =
+            read_asset(&str_val(&args[1]), &r).map_err(|e| format!("pck-frames TAB: {}", e))?;
         let first = int_val(&args[2])?.max(0) as usize;
         let count = int_val(&args[3])?.max(0) as usize;
         let pal = match args.get(4) {
@@ -126,8 +126,8 @@ pub fn register(env: Gc, hal: &Rc<RefCell<Hal>>, root: PathBuf) {
                 if name.is_empty() {
                     crate::hal::xcom_assets::default_palette()
                 } else {
-                    let raw = read_asset(&name, &r)
-                        .map_err(|e| format!("pck-frames палитра: {}", e))?;
+                    let raw =
+                        read_asset(&name, &r).map_err(|e| format!("pck-frames палитра: {}", e))?;
                     crate::hal::xcom_assets::load_palette(&raw)?
                 }
             }
@@ -158,16 +158,15 @@ pub fn register(env: Gc, hal: &Rc<RefCell<Hal>>, root: PathBuf) {
     let h = hal.clone();
     def(env, "bdy-frame", move |args| {
         need(args, 1)?;
-        let bdy = read_asset(&str_val(&args[0]), &r)
-            .map_err(|e| format!("bdy-frame: {}", e))?;
+        let bdy = read_asset(&str_val(&args[0]), &r).map_err(|e| format!("bdy-frame: {}", e))?;
         let pal = match args.get(1) {
             Some(v) => {
                 let name = str_val(v);
                 if name.is_empty() {
                     crate::hal::xcom_assets::default_palette()
                 } else {
-                    let raw = read_asset(&name, &r)
-                        .map_err(|e| format!("bdy-frame палитра: {}", e))?;
+                    let raw =
+                        read_asset(&name, &r).map_err(|e| format!("bdy-frame палитра: {}", e))?;
                     crate::hal::xcom_assets::load_palette(&raw)?
                 }
             }

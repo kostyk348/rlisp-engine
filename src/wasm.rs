@@ -230,7 +230,6 @@ pub unsafe extern "C" fn rl_key(p: *mut Session, _ptr: *const u8, len: usize, do
     (*p).key(&s, down != 0);
 }
 
-
 /// Загрузить виртуальный ассет: имя в BUF_IN[0..name_len], данные по data_ptr.
 /// Возвращает число принятых байт (0 — ошибка).
 #[no_mangle]
