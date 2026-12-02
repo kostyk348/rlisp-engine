@@ -568,7 +568,9 @@ pub fn register_hal(env: Gc, hal: &Rc<RefCell<Hal>>, root: PathBuf) {
             "mouse-move" | "mouse-down" | "mouse-up" => {
                 ev.push(Value::Float(num_val(&args[1])?));
                 ev.push(Value::Float(num_val(&args[2])?));
-                ev.push(Value::Int(args.get(3).map(num_val).transpose()?.unwrap_or(0.0) as i64));
+                ev.push(Value::Int(
+                    args.get(3).map(num_val).transpose()?.unwrap_or(0.0) as i64,
+                ));
             }
             _ => ev.push(Value::Str(key)),
         }

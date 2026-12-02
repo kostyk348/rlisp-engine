@@ -91,7 +91,17 @@ pub fn register(env: crate::interp::Gc, hal: &Rc<RefCell<Hal>>) {
         let mut hal = h.borrow_mut();
         let fw = hal.w as i32;
         let fh = hal.h as i32;
-        let n = draw_iso_map(&codes, w as i32, hh as i32, &style, cam_x, cam_y, &mut hal.fb, fw, fh);
+        let n = draw_iso_map(
+            &codes,
+            w as i32,
+            hh as i32,
+            &style,
+            cam_x,
+            cam_y,
+            &mut hal.fb,
+            fw,
+            fh,
+        );
         Ok(Value::Int(n as i64))
     });
 

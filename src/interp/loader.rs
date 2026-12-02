@@ -39,20 +39,62 @@ pub static EMBEDDED_FILES: &[(&str, &[u8])] = &[
         "../models/Texture.png",
         include_bytes!("../../assets/models/Texture.png"),
     ),
-    ("assets/battle/unit_00.png", include_bytes!("../../assets/battle/unit_00.png")),
-    ("assets/battle/unit_01.png", include_bytes!("../../assets/battle/unit_01.png")),
-    ("assets/battle/unit_02.png", include_bytes!("../../assets/battle/unit_02.png")),
-    ("assets/battle/unit_03.png", include_bytes!("../../assets/battle/unit_03.png")),
-    ("assets/battle/unit_04.png", include_bytes!("../../assets/battle/unit_04.png")),
-    ("assets/battle/unit_05.png", include_bytes!("../../assets/battle/unit_05.png")),
-    ("assets/battle/unit_06.png", include_bytes!("../../assets/battle/unit_06.png")),
-    ("assets/battle/unit_07.png", include_bytes!("../../assets/battle/unit_07.png")),
-    ("assets/battle/unit_08.png", include_bytes!("../../assets/battle/unit_08.png")),
-    ("assets/battle/unit_09.png", include_bytes!("../../assets/battle/unit_09.png")),
-    ("assets/battle/unit_10.png", include_bytes!("../../assets/battle/unit_10.png")),
-    ("assets/battle/unit_11.png", include_bytes!("../../assets/battle/unit_11.png")),
-    ("assets/battle/unit_12.png", include_bytes!("../../assets/battle/unit_12.png")),
-    ("assets/battle/unit_13.png", include_bytes!("../../assets/battle/unit_13.png")),
+    (
+        "assets/battle/unit_00.png",
+        include_bytes!("../../assets/battle/unit_00.png"),
+    ),
+    (
+        "assets/battle/unit_01.png",
+        include_bytes!("../../assets/battle/unit_01.png"),
+    ),
+    (
+        "assets/battle/unit_02.png",
+        include_bytes!("../../assets/battle/unit_02.png"),
+    ),
+    (
+        "assets/battle/unit_03.png",
+        include_bytes!("../../assets/battle/unit_03.png"),
+    ),
+    (
+        "assets/battle/unit_04.png",
+        include_bytes!("../../assets/battle/unit_04.png"),
+    ),
+    (
+        "assets/battle/unit_05.png",
+        include_bytes!("../../assets/battle/unit_05.png"),
+    ),
+    (
+        "assets/battle/unit_06.png",
+        include_bytes!("../../assets/battle/unit_06.png"),
+    ),
+    (
+        "assets/battle/unit_07.png",
+        include_bytes!("../../assets/battle/unit_07.png"),
+    ),
+    (
+        "assets/battle/unit_08.png",
+        include_bytes!("../../assets/battle/unit_08.png"),
+    ),
+    (
+        "assets/battle/unit_09.png",
+        include_bytes!("../../assets/battle/unit_09.png"),
+    ),
+    (
+        "assets/battle/unit_10.png",
+        include_bytes!("../../assets/battle/unit_10.png"),
+    ),
+    (
+        "assets/battle/unit_11.png",
+        include_bytes!("../../assets/battle/unit_11.png"),
+    ),
+    (
+        "assets/battle/unit_12.png",
+        include_bytes!("../../assets/battle/unit_12.png"),
+    ),
+    (
+        "assets/battle/unit_13.png",
+        include_bytes!("../../assets/battle/unit_13.png"),
+    ),
     // гейоскейп X-COM: карта мира нужна и в браузере (fs там нет)
     (
         "assets/geoscape/map.png",
@@ -76,17 +118,40 @@ pub static EMBEDDED_LISP: &[(&str, &str)] = &[
         "world_ox.lisp",
         include_str!("../../assets/lisp/world/world_ox.lisp"),
     ),
-    ("battle.lisp", include_str!("../../assets/lisp/world/battle.lisp")),
-    ("roster.lisp", include_str!("../../assets/lisp/world/roster.lisp")),
-    ("persist.lisp", include_str!("../../assets/lisp/world/persist.lisp")),
-    ("sites.lisp", include_str!("../../assets/lisp/world/sites.lisp")),
+    (
+        "battle.lisp",
+        include_str!("../../assets/lisp/world/battle.lisp"),
+    ),
+    (
+        "roster.lisp",
+        include_str!("../../assets/lisp/world/roster.lisp"),
+    ),
+    (
+        "persist.lisp",
+        include_str!("../../assets/lisp/world/persist.lisp"),
+    ),
+    (
+        "sites.lisp",
+        include_str!("../../assets/lisp/world/sites.lisp"),
+    ),
     ("air.lisp", include_str!("../../assets/lisp/world/air.lisp")),
-    ("xcom_art.lisp", include_str!("../../assets/lisp/world/xcom_art.lisp")),
-    ("terrain.lisp", include_str!("../../assets/lisp/world/terrain.lisp")),
-    ("music.lisp", include_str!("../../assets/lisp/world/music.lisp")),
+    (
+        "xcom_art.lisp",
+        include_str!("../../assets/lisp/world/xcom_art.lisp"),
+    ),
+    (
+        "terrain.lisp",
+        include_str!("../../assets/lisp/world/terrain.lisp"),
+    ),
+    (
+        "music.lisp",
+        include_str!("../../assets/lisp/world/music.lisp"),
+    ),
     ("ui.lisp", include_str!("../../assets/lisp/world/ui.lisp")),
-
-    ("manuf.lisp", include_str!("../../assets/lisp/world/manuf.lisp")),
+    (
+        "manuf.lisp",
+        include_str!("../../assets/lisp/world/manuf.lisp"),
+    ),
     (
         "base.lisp",
         include_str!("../../assets/lisp/world/base.lisp"),

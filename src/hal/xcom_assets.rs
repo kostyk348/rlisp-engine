@@ -20,10 +20,22 @@ pub const BDY_H: usize = 200;
 /// Первые 16 — классическая VGA-шкала, дальше градации по 6 уровням.
 pub fn default_palette() -> Vec<[u8; 3]> {
     let vga16 = [
-        [0, 0, 0], [0, 0, 168], [0, 168, 0], [0, 168, 168],
-        [168, 0, 0], [168, 0, 168], [168, 84, 0], [168, 168, 168],
-        [84, 84, 84], [84, 84, 252], [84, 252, 84], [84, 252, 252],
-        [252, 84, 84], [252, 84, 252], [252, 252, 84], [252, 252, 252],
+        [0, 0, 0],
+        [0, 0, 168],
+        [0, 168, 0],
+        [0, 168, 168],
+        [168, 0, 0],
+        [168, 0, 168],
+        [168, 84, 0],
+        [168, 168, 168],
+        [84, 84, 84],
+        [84, 84, 252],
+        [84, 252, 84],
+        [84, 252, 252],
+        [252, 84, 84],
+        [252, 84, 252],
+        [252, 252, 84],
+        [252, 252, 252],
     ];
     let mut pal = Vec::with_capacity(256);
     pal.extend_from_slice(&vga16);
@@ -98,9 +110,7 @@ pub fn sprite_head(pck: &[u8], tab: &[u8], sprite: usize) -> Result<SpriteHead, 
     if pos + 8 > pck.len() {
         return Err("PCK: заголовок спрайта за пределами файла".into());
     }
-    let hdr_pos = u32::from_le_bytes([
-        pck[pos], pck[pos + 1], pck[pos + 2], pck[pos + 3],
-    ]);
+    let hdr_pos = u32::from_le_bytes([pck[pos], pck[pos + 1], pck[pos + 2], pck[pos + 3]]);
     let w = pck[pos + 4];
     let h = pck[pos + 5];
     Ok(SpriteHead { pos: hdr_pos, w, h })
@@ -112,7 +122,11 @@ pub fn sprite_count(tab: &[u8]) -> usize {
 }
 
 /// Декодировать один спрайт: индексы палитры размером w*h (0 = прозрачный).
-pub fn decode_sprite(pck: &[u8], tab: &[u8], sprite: usize) -> Result<(Vec<u8>, usize, usize), String> {
+pub fn decode_sprite(
+    pck: &[u8],
+    tab: &[u8],
+    sprite: usize,
+) -> Result<(Vec<u8>, usize, usize), String> {
     let hd = sprite_head(pck, tab, sprite)?;
     let (w, h) = (hd.w as usize, hd.h as usize);
     if w == 0 || h == 0 {
@@ -179,9 +193,7 @@ mod tests {
         pck.extend_from_slice(&(pos + 8).to_le_bytes());
         pck.extend_from_slice(&[4, 2]);
         pck.extend_from_slice(&[0, 0]);
-        for _ in 0..8 {
-            pck.push(9);
-        }
+        pck.extend(std::iter::repeat_n(9u8, 8));
         tab.extend_from_slice(&(pos as u16).to_le_bytes());
         (pck, tab)
     }
@@ -211,8 +223,8 @@ mod tests {
         // прогон из 64000 прозрачных — 1 байт значения + длина
         let mut bdy = vec![0xFF];
         bdy.push(255);
-        bdy.extend(std::iter::repeat(0xFF).take(252));
-        bdy.extend(std::iter::repeat(255u8).take(0));
+        bdy.extend(std::iter::repeat_n(0xFF, 252));
+        bdy.extend(std::iter::repeat_n(255u8, 0));
         // просто убеждаемся, что декодер не падает и даёт нужный размер
         let (idx, w, h) = decode_bdy(&bdy).unwrap();
         assert_eq!((w, h), (BDY_W, BDY_H));
