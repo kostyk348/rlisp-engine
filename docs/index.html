@@ -148,7 +148,8 @@
     <a class="nav" href="#graphon">Графон</a>
     <a class="nav" href="#honest">Честность</a>
     <a class="nav" href="en.html" style="font-family:var(--mono)">EN | <b style="color:var(--accent)">RU</b></a>
-    <a class="cta" href="playground.html">Открыть песочницу →</a>
+    <a class="cta" href="xcom.html">Играть в X-COM RLISP →</a>
+    <a class="cta" href="playground.html" style="margin-left:12px">Открыть песочницу →</a>
   </div>
 </nav>
 
@@ -374,6 +375,7 @@
   <div class="wrap">
     <h2>Попробовать</h2>
     <div class="cards">
+      <div class="card"><h3>X-COM RLISP</h3><p><a href="xcom.html">xcom.html</a> — порт X-COM: геоскейп с живым миром, база, наука, производство, солдаты, тактический бой 50×50 в изометрии, 3D-глобус, сохранения. Данные — из настоящих <code>.rul</code> OpenXcom.</p></div>
       <div class="card"><h3>В браузере</h3><p><a href="playground.html">Песочница (playground.html)</a> — весь движок в WASM: редактор Lisp, REPL, пресеты сцен (играбельные «ОАЗИС» и хоррор «ШТОЛЬНЯ»), звук. Открывается как файл, ноль сети.</p></div>
       <div class="card"><h3>Нативно</h3><p><code style="font-family:var(--mono);font-size:13px">tar -xzf rlisp-engine-v*.tar.gz && ./rlisp-engine --script lisp/main_physpoly.lisp</code> — бинарник + сцены + документация.</p></div>
       <div class="card"><h3>Из исходников</h3><p><code style="font-family:var(--mono);font-size:13px">cargo run --release -- --script assets/lisp/main_physpoly.lisp --capture demo/frames --every 6 --frames 240 --fast</code> — собрать и снять демо.</p></div>

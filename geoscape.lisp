@@ -454,7 +454,13 @@
   (if (key-pressed? "t")
       (begin
         (if (not (eq? *screen* 'battle))
-            (begin (battle-load-art!) (battle-new *day*) (set! *b-sel* 0)))
+            (begin
+              (set! *b-biome-hint* (biome-name->id (nth *biomes* (mod *day* (length *biomes*)))))
+              (set! *b-ufo-hint* "")
+              (battle-load-art!)
+              (battle-new *day*)
+              (set! *b-sel* 0)
+              (b-camera-follow!)))
         (set! *screen* (if (eq? *screen* 'battle) 'geo 'battle))
         (set! *last-input-frame* *frame*)
         (set-toast! (if (eq? *screen* 'battle) "БОЙ" "КАРТА МИРА"))))

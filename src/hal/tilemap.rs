@@ -72,9 +72,12 @@ pub fn draw_iso_map(
                 continue;
             }
             let st = &style[code];
-            // верхняя грань (ромб)
+            // шахматная подсветка: соседние ромбы чуть отличаются, иначе
+            // одноцветный пол сливается в плоское пятно
+            let k = if ((tx + ty) & 1) == 0 { 1.0 } else { 0.90 };
+            let top = [st.top[0] * k, st.top[1] * k, st.top[2] * k];
             for (x0, x1, y) in diamond_rows(sx, sy, tw, th) {
-                hline(fb, fb_w, fb_h, x0, x1, y, st.top, 1.0);
+                hline(fb, fb_w, fb_h, x0, x1, y, top, 1.0);
             }
             // боковая грань для стен: два пикселя вниз под ромбом
             if code == 1 || code == 2 || code == 4 {
