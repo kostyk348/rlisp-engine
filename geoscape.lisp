@@ -598,8 +598,9 @@
   (if (key-pressed? "g")
       (begin (set-toast! (string-append "ПАКТ: " (xcom! 'trade-deal "usa" (table-get (country-selected) "id" "usa"))))
              (set! *last-input-frame* *frame*)))
-  ;; авто-демонстрация для записи кадров: без ввода выбор сам переключается
-  (if (> (- *frame* *last-input-frame*) 240)
+  ;; авто-демонстрация ОТКЛЮЧЕНА: раньше через 4 секунды без ввода игра сама
+  ;; переключала выбранную страну и экраны (мешало играть). Оставлено выключенным.
+  (if (> (- *frame* *last-input-frame*) 100000000)
       (begin
         (if (= (mod *frame* 90) 0)
             (set! *sel* (mod (+ *sel* 1) (length *countries*))))
