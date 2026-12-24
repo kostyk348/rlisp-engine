@@ -3,7 +3,7 @@ name = "rlisp-engine"
 version = "0.21.0"
 edition = "2021"
 description = "Игровой движок как Lisp-машина: Rust только как HAL, всё остальное — DSL. v0.3: текстуры + батч-вершинник + веб-редактор аля Unity + MCP (AI Ready)"
-license = "MIT"
+license-file = "LICENSE"
 
 [profile.release]
 opt-level = 3
