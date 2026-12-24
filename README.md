@@ -13,7 +13,7 @@
 ![Tests](https://img.shields.io/badge/tests-143%20passing-7ee787)
 ![Rust](https://img.shields.io/badge/rust-1.85%2B-orange?logo=rust&logoColor=black)
 ![Dependencies](https://img.shields.io/badge/dependencies-0-critical)
-![License: MITPA-1.2](https://img.shields.io/badge/license-MITPA--1.2-red.svg)
+![License: MITPA-1.3](https://img.shields.io/badge/license-MITPA--1.3-red.svg)
 
 ![РУИНЕР](docs/img/ruiner_fight.png)
 ![Остров](demo/island.gif)
@@ -191,7 +191,7 @@ Issues — баг-репорты и идеи, Pull Requests — приветст
 
 ## Лицензия
 
-[MITPA-1.2](LICENSE).
+[MITPA-1.3](LICENSE).
 
 ## Порт X-COM (OpenXcom) на движке
 
