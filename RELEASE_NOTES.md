@@ -45,4 +45,4 @@ python3 scripts/export_game.py --game assets/lisp/main_ruiner.lisp \
 
 ## Лицензии
 
-Код — MITPA-1.1. Ассеты игр процедурные.
+Код — MITPA-1.2. Ассеты игр процедурные.
